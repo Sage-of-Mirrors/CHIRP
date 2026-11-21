@@ -271,8 +271,6 @@ enum class IndirectTexWrap : u8 {
   Wrap_Max
 };
 
-enum class IndirectTexStageId : u8 { Stage_0, Stage_1, Stage_2, Stage_3, Stage_Max };
-
 enum class IndirectTexScale : u8 {
   Scale_1,
   Scale_2,
@@ -455,10 +453,103 @@ enum class TexFmt : u8 {
 
 enum class PaletteFmt : u8 { IA8, RGB565, RGB5A3 };
 
-enum class Anisotropy {
+enum class Anisotropy : u8 {
   Aniso_1,
   Aniso_2,
   Aniso_4,
   Aniso_Max,
+};
+
+enum class TevStageId : u8 {
+  TevStage_0,
+  TevStage_1,
+  TevStage_2,
+  TevStage_3,
+  TevStage_4,
+  TevStage_5,
+  TevStage_6,
+  TevStage_7,
+  TevStage_8,
+  TevStage_9,
+  TevStage_10,
+  TevStage_11,
+  TevStage_12,
+  TevStage_13,
+  TevStage_14,
+  TevStage_15,
+  TevStage_Max,
+};
+
+enum class IndTexFormat : u8 {
+  IndTexFmt_8,
+  IndTexFmt_5,
+  IndTexFmt_4,
+  IndTexFmt_3,
+  IndTexFmt_Max,
+};
+
+enum class IndTexBiasSel : u8 {
+  IndTexBias_NONE,
+  IndTexBias_S,
+  IndTexBias_T,
+  IndTexBias_ST,
+  IndTexBias_U,
+  IndTexBias_SU,
+  IndTexBias_TU,
+  IndTexBias_STU,
+  IndTexBias_Max,
+};
+
+enum class IndTexAlphaSel : u8 {
+  IndTexAlphaSel_Off,
+  IndTexAlphaSel_S,
+  IndTexAlphaSel_T,
+  IndTexAlphaSel_U,
+  IndTexAlphaSel_Max,
+};
+
+enum class IndTexMtxId : u8 {
+  IndTexMtxId_Off,
+  IndTexMtxId_0,
+  IndTexMtxId_1,
+  IndTexMtxId_2,
+  IndTexMtxId_S0 = 5,
+  IndTexMtxId_S1,
+  IndTexMtxId_S2,
+  IndTexMtxId_T0 = 9,
+  IndTexMtxId_T1,
+  IndTexMtxId_T2,
+};
+
+enum class IndTexWrap : u8 {
+  IndTexWrap_Off,
+  IndTexWrap_256,
+  IndTexWrap_128,
+  IndTexWrap_64,
+  IndTexWrap_32,
+  IndTexWrap_16,
+  IndTexWrap_0,
+  IndTexWrap_Max,
+};
+
+enum class IndTexStageId : u8 {
+  IndTexStage_0,
+  IndTexStage_1,
+  IndTexStage_2,
+  IndTexStage_3,
+  IndTexStage_Max,
+};
+
+enum class IndTexScale : u8 {
+  IndTexScale_1,
+  IndTexScale_2,
+  IndTexScale_4,
+  IndTexScale_8,
+  IndTexScale_16,
+  IndTexScale_32,
+  IndTexScale_64,
+  IndTexScale_128,
+  IndTexScale_256,
+  IndTexScale_Max,
 };
 } // namespace chirp::gx

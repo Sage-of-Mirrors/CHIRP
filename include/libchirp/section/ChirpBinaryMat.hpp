@@ -13,6 +13,10 @@ class IndirectTexComponent;
 class PixelEngineComponent;
 } // namespace chirp::gx::material
 
+namespace athena::io {
+class VectorWriter;
+}
+
 namespace chirp::binary {
 using ChirpMaterialMap =
     std::unordered_map< std::string, std::unique_ptr< gx::material::Material > >;
@@ -42,6 +46,11 @@ protected:
   s64 SeekToChunk(SectionReader& sectionReader, u8 chunkId, u32 dataOffset = 0) override;
 
 private:
+  static constexpr u32 kChunkCount{14};
+  static constexpr u32 kBaseChunkOffsetPos{16};
+
+  using ChunkWriterArray = std::array< std::unique_ptr< athena::io::VectorWriter >, kChunkCount >;
+
   enum class ChunkId : u8 {
     CombinerComponents,
     ColorComponents,
@@ -68,10 +77,24 @@ private:
   bool ReadLightingCompEntries(SectionReader& inStream,
                                gx::material::LightingComponent& lightingComp,
                                u32 lightChannelCount);
-  bool ReadIndirectTexComponent(SectionReader& inStream,
-                                gx::material::IndirectTexComponent& indirectTexComp);
+  bool ReadIndirectTexCompEntries(SectionReader& inStream,
+                                  gx::material::IndirectTexComponent& indirectTexComp,
+                                  u32 indTexStageCount);
   bool ReadPixelEngineComponent(SectionReader& inStream,
                                 gx::material::PixelEngineComponent& pixelEngineComp);
+
+  bool WriteCombinerCompEntries(athena::io::VectorWriter& outStream,
+                                gx::material::CombinerComponent& combinerComp);
+  bool WriteColorCompEntries(athena::io::VectorWriter& outStream,
+                             gx::material::ColorComponent& colorComp);
+  bool WriteTextureComponent(ChunkWriterArray& writerArray,
+                             gx::material::TextureComponent& texComp);
+  bool WriteLightingCompEntries(athena::io::VectorWriter& outStream,
+                                gx::material::LightingComponent& lightingComp);
+  bool WriteIndirectTexCompEntries(athena::io::VectorWriter& outStream,
+                                   gx::material::IndirectTexComponent& indTexComp);
+  bool WritePixelEngineComponent(ChunkWriterArray& writerArray,
+                                 gx::material::PixelEngineComponent& pixelEngineComp);
 
   u32 m_combinerCompEntriesOffset{0};
   u32 m_colorCompEntriesOffset{0};

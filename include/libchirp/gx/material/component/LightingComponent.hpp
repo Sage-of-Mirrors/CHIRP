@@ -43,7 +43,7 @@ class LightingComponent {
 public:
   LightingComponent() {}
 
-  size_t GetChannelCount() const { return m_lightChannelMap.size(); }
+  u32 GetChannelCount() const { return static_cast<u32>(m_lightChannelMap.size()); }
 
   // Attempts to return the light channel with the given destination. Returns nullptr if no channel
   // with that destination exists.
