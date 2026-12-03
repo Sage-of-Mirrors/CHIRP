@@ -1,16 +1,27 @@
 chirp_texture
-# The first identifier selects the texture schema. A # comment ends at the newline.
-# @chirp describes the CHRB header. Parentheses group the major and minor versions.
-@chirp { version = (0, 1) }
 
-# Percent signs delimit a section name. The count is the number of %{ ... }% rows.
+# The document header uses a (major, minor) version tuple.
+@chirp
+{
+    version = (0, 1)
+}
+
 %textures%
 version = (0, 1)
 count 1
-# "Checker" is an 8x8 C4 texture with two RGB565 palette entries.
-# Fields: name, width, height, palette colors, mip levels, image and palette formats,
-# S/T wrap, min/mag filter, anisotropy, bias clamp, edge LOD, min/max LOD, bias, file.
-# $/ resolves from the project root. The binary writer tiles the referenced image
-# and encodes its color map in the selected palette format.
-%{ "Checker", 8, 8, 2, 1, C4, RGB565, Repeat, Repeat, Near, Near, Aniso_1,
-   false, false, 0.0, 0.0, 0.0, "$/textures/Checker.tga" }%
+
+# Each %{ ... }% row describes one texture. The lines below group its fields:
+#   name
+#   width, height, palette entries, mip levels
+#   image format, palette format
+#   wrap S/T, min/mag filters, anisotropy
+#   bias clamp, edge LOD, minimum LOD, maximum LOD, LOD bias
+#   source image ($/ is relative to the project root)
+%{
+    "Checker",
+    8, 8, 2, 1,
+    C4, RGB565,
+    Repeat, Repeat, Near, Near, Aniso_1,
+    false, false, 0.0, 0.0, 0.0,
+    "$/textures/Checker.tga"
+}%
