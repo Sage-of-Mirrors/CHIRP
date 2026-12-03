@@ -27,18 +27,27 @@ public:
   // Attempts to import data into this ChirpBinary instance from the file
   // at the given path.
   // Returns true if the data was successfully imported, false if it was not.
-  bool Import(const std::filesystem::path& inFilepath);
+  bool Import(const std::filesystem::path& inFilepath,
+              const ChirpBinaryIOOptions& options = GetIOOptions());
   // Attempts to export the data in this ChirpBinary instance to the file
   // at the given path.
   // Returns true if the data was successfully exported, false if it was not.
-  bool Export(const std::filesystem::path& outFilepath);
+  bool Export(const std::filesystem::path& outFilepath,
+              const ChirpBinaryIOOptions& options = GetIOOptions());
 
   // Attempts to import data into this ChirpBinary instance from the given stream.
   // Returns true if the data was successfully imported, false if it was not.
-  bool Import(athena::io::IStreamReader& inStream);
+  bool Import(athena::io::IStreamReader& inStream,
+              const ChirpBinaryIOOptions& options = GetIOOptions());
   // Attempts to export the data in this ChirpBinary instance to the given stream.
   // Returns true if the data was successfully exported, false if it was not.
-  bool Export(athena::io::IStreamWriter& outStream);
+  bool Export(athena::io::IStreamWriter& outStream,
+              const ChirpBinaryIOOptions& options = GetIOOptions());
+
+  void SetVersion(u16 major, u16 minor) {
+    m_verMajor = major;
+    m_verMinor = minor;
+  }
 
   // Returns the major version of this ChirpBinary instance.
   u32 GetMajorVersion() const { return m_verMajor; }

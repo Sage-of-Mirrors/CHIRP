@@ -31,6 +31,8 @@ bool ChirpBinarySkin::Import(SectionReader& sectionReader) {
 
   for (u32 i = 0; i < m_elementCount; i++) {
     u16 bindCount = sectionReader.readUint16();
+    if (bindCount > kMaxSkinBindCount)
+      return false;
     sectionReader.seekAlign4();
 
     u32 firstIndexOffset = sectionReader.readUint32();
@@ -72,7 +74,7 @@ bool ChirpBinarySkin::Import(SectionReader& sectionReader) {
 
 bool ChirpBinarySkin::Export(SectionWriter& outStream) {
   // Write section header.
-  outStream.writeUint32(FourCC("CSKN").toUint32());
+  outStream.writeFourCC("CSKN");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -83,9 +85,9 @@ bool ChirpBinarySkin::Export(SectionWriter& outStream) {
   outStream.writeUint32(0); // Placeholder for inverse bind matrices offset.
 
   athena::io::VectorWriter indicesWriter;
-  indicesWriter.setEndian(athena::Endian::Little);
+  indicesWriter.setEndian(outStream.endian());
   athena::io::VectorWriter weightsWriter;
-  weightsWriter.setEndian(athena::Endian::Little);
+  weightsWriter.setEndian(outStream.endian());
 
   // Write binding entries.
   for (u32 i = 0; i < m_bindings.size(); i++) {

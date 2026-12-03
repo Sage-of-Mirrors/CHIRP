@@ -52,6 +52,8 @@ public:
   bool Import(SectionReader& inStream) override;
   bool Export(SectionWriter& outStream) override;
 
+  const auto& GetAttributes() const { return m_attributes; }
+
   ChirpVertexAttribute* GetVertexAttribute(gx::VtxAttribute attr);
 
   ChirpVertexAttribute* CreateVertexAttribute(gx::VtxAttribute attr, gx::VtxComponentSize size,

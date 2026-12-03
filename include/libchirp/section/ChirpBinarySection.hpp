@@ -12,14 +12,14 @@ class ChirpTransform;
 class ChirpVector3;
 class ChirpVector4;
 class ChirpQuaternion;
-} // chirp::math
+} // namespace chirp::math
 
 namespace chirp::binary {
 class SectionReader : public athena::io::IStreamReader {
 public:
   SectionReader(athena::io::IStreamReader& inStream, u64 start, u64 end)
   : m_inStream(inStream), m_sectionStart(start), m_sectionEnd(end) {
-    setEndian(athena::Endian::Little);
+    setEndian(inStream.endian());
   }
 
   u64 position() const override { return m_inStream.position(); }
@@ -63,7 +63,7 @@ class SectionWriter : public athena::io::IStreamWriter {
 public:
   SectionWriter(athena::io::IStreamWriter& outStream, u64 start)
   : m_outStream(outStream), m_sectionStart(start) {
-    setEndian(athena::Endian::Little);
+    setEndian(outStream.endian());
   }
 
   u64 position() const override { return m_outStream.position(); }
@@ -85,7 +85,17 @@ public:
   }
 
   void writeUBytes(const uint8_t* data, uint64_t length) override {
+    if (length == 0) {
+      return;
+    }
     m_outStream.writeUBytes(data, length);
+    if (m_outStream.hasError()) {
+      setError();
+    }
+  }
+
+  void writeFourCC(const FourCC& tag) {
+    writeUBytes(reinterpret_cast< const u8* >(tag.getChars()), 4);
   }
 
   void writeAlign4() { writeZeroTo(ROUND_UP_4(position())); }
@@ -119,14 +129,12 @@ class ChirpBinarySection {
 public:
   virtual ~ChirpBinarySection() = default;
   ChirpBinarySection() = default;
-  ChirpBinarySection(u32 size, u32 elementCount, u16 versionMajor,
-                     u16 versionMinor)
+  ChirpBinarySection(u32 size, u32 elementCount, u16 versionMajor, u16 versionMinor)
   : m_versionMajor(versionMajor)
   , m_versionMinor(versionMinor)
   , m_size(size)
   , m_elementCount(elementCount) {}
-  ChirpBinarySection(u64 offset, u32 size, u32 elementCount,
-                     u16 versionMajor, u16 versionMinor)
+  ChirpBinarySection(u64 offset, u32 size, u32 elementCount, u16 versionMajor, u16 versionMinor)
   : m_versionMajor(versionMajor)
   , m_versionMinor(versionMinor)
   , m_offset(offset)
@@ -136,6 +144,10 @@ public:
   virtual bool Import(SectionReader& inStream) = 0;
   virtual bool Export(SectionWriter& outStream) = 0;
 
+  void SetVersion(u16 major, u16 minor) {
+    m_versionMajor = major;
+    m_versionMinor = minor;
+  }
   u16 GetMajorVersion() const { return m_versionMajor; }
   u16 GetMinorVersion() const { return m_versionMinor; }
   std::string GetVersionString() const {

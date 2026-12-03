@@ -16,12 +16,15 @@ public:
   std::vector< u16 >& GetChildIndices() { return m_childIndices; }
   chirp::math::ChirpTransform& GetTransform() { return m_transform; }
 
+  u16 GetFlags() const { return m_flags; }
+  void SetFlags(u16 flags) { m_flags = flags; }
   void AddChildIndex(u16 index) { m_childIndices.push_back(index); }
 
 private:
   std::string m_name;
 
   u16 m_parentIndex;
+  u16 m_flags{};
   std::vector< u16 > m_childIndices;
 
   chirp::math::ChirpTransform m_transform;

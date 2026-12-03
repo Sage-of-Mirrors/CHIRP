@@ -4,7 +4,7 @@
 #include "libchirp/gx/GXEnum.hpp"
 #include "libchirp/math/ChirpMatrix3x4.hpp"
 
-#include <map>
+#include <vector>
 
 namespace chirp::gx::material {
 class IndirectTexStage {

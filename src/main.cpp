@@ -3,6 +3,7 @@
 #include <libchirp/libchirp.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 
@@ -19,7 +20,7 @@ enum class ReturnCode : int {
 struct ChirpArgs {
   std::filesystem::path m_inFilepath;
   std::filesystem::path m_outFilepath;
-  athena::Endian m_gxEndianness{athena::Endian::Big};
+  std::optional< athena::Endian > m_endianness;
   chirp::binary::ChirpOptLevel m_optLevel{chirp::binary::ChirpOptLevel::o0};
 };
 
@@ -53,9 +54,7 @@ void PrintArguments() {
   PrintArgument("--input", "-i", "string", "Filepath to *.chirm/*.chirb file to convert.");
   PrintArgument("--output", "-o", "string",
                 "Filepath to where the converted *.chirb/*.chirm file will be saved.");
-  PrintArgument("--endiangx", "-e", "string",
-                "Endianness of raw GX data (vertices, textures, mesh primitives):\n\t  * big: use "
-                "big endian for GX data.\n\t  * little: Use little endian for GX data.");
+  PrintArgument("--endian", "-e", "string", "CHIRB byte order: big or little (default).");
   PrintArgument(
       "--opt", "-p", "int",
       "Optimization level for *.chirm to *.chirb conversion:\n\t  * 0: No "
@@ -110,11 +109,12 @@ bool ParseArguments(int argCount, char* args[], ChirpArgs& outChirpArgs) {
 
       outChirpArgs.m_outFilepath = outPath;
     }
-    // GX endianness parameter.
-    else if (std::strcmp(args[i], "-e") == 0 || std::strcmp(args[i], "--endiangx") == 0) {
+    // CHIRB endianness parameter.
+    else if (std::strcmp(args[i], "-e") == 0 || std::strcmp(args[i], "--endian") == 0 ||
+             std::strcmp(args[i], "--endiangx") == 0) {
       std::string endianArgValue;
       if (!ParseArgParameterValue(i, argCount, args, endianArgValue)) {
-        std::cout << "Failed to parse value for GX endianness argument." << std::endl;
+        std::cout << "Failed to parse value for CHIRB endianness argument." << std::endl;
         return false;
       }
 
@@ -122,11 +122,11 @@ bool ParseArguments(int argCount, char* args[], ChirpArgs& outChirpArgs) {
                      [](unsigned char c) { return std::tolower(c); });
 
       if (endianArgValue == "big") {
-        outChirpArgs.m_gxEndianness = athena::Endian::Big;
+        outChirpArgs.m_endianness = athena::Endian::Big;
       } else if (endianArgValue == "little") {
-        outChirpArgs.m_gxEndianness = athena::Endian::Little;
+        outChirpArgs.m_endianness = athena::Endian::Little;
       } else {
-        std::cout << "Failed to parse GX endianness argument: invalid endian type \""
+        std::cout << "Failed to parse CHIRB endianness argument: invalid endian type \""
                   << endianArgValue << "\"." << std::endl;
         return false;
       }
@@ -242,7 +242,9 @@ int main(int argc, char* argv[]) {
   auto& ioOpts = chirp::binary::ChirpBinary::GetIOOptions();
   ioOpts.Set< std::filesystem::path >("in_path", args.m_inFilepath);
   ioOpts.Set< std::filesystem::path >("out_path", args.m_outFilepath);
-  ioOpts.Set< athena::Endian >("gx_endianness", args.m_gxEndianness);
+  if (args.m_endianness) {
+    ioOpts.SetEndianness(*args.m_endianness);
+  }
   ioOpts.Set< chirp::binary::ChirpOptLevel >("opt_level", args.m_optLevel);
 
   chirp::binary::ChirpBinary bin;

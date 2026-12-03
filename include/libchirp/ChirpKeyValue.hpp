@@ -31,26 +31,28 @@ public:
   // Main get template. If the underlying value's type matches the desired type, returns the value.
   // Otherwise, returns nullopt.
   template < typename T >
-  std::optional< T > Get() {
-    T* valPtr = std::get_if< T >(&m_value);
+  std::optional< T > Get() const {
+    const T* valPtr = std::get_if< T >(&m_value);
     return valPtr ? std::optional< T >(*valPtr) : std::nullopt;
   }
 
   // Get() specialization for enum types. If the underlying value's type is s64, returns that value
   // cast to the desired enum type. Otherwise, returns nullopt.
   template < typename T >
-  std::optional< T > Get()
+  std::optional< T > Get() const
     requires std::is_enum_v< T >
   {
-    s64* valPtr = std::get_if< s64 >(&m_value);
+    const s64* valPtr = std::get_if< s64 >(&m_value);
     return valPtr ? std::optional< T >(static_cast< T >(*valPtr)) : std::nullopt;
   }
 
   // Get() specialization for std::filesystem::path. If the underlying value's type is string,
   // returns a path constructed from that string. Otherwise, returns nullopt.
-  template <>
-  std::optional< std::filesystem::path > Get() {
-    std::string* valPtr = std::get_if< std::string >(&m_value);
+  template < typename T >
+  std::optional< T > Get() const
+    requires std::is_same_v< T, std::filesystem::path >
+  {
+    const std::string* valPtr = std::get_if< std::string >(&m_value);
     return valPtr ? std::optional< std::filesystem::path >(std::filesystem::path(*valPtr))
                   : std::nullopt;
   }
@@ -71,8 +73,10 @@ public:
 
   // Set() specialization for std::filesystem::path. Given path is converted
   // into a string.
-  template <>
-  void Set(const std::filesystem::path& value) {
+  template < typename T >
+  void Set(const T& value)
+    requires std::is_same_v< T, std::filesystem::path >
+  {
     m_value = value.generic_string();
   }
 

@@ -14,6 +14,8 @@ public:
   bool Import(SectionReader& inStream) override;
   bool Export(SectionWriter& outStream) override;
 
+  const auto& GetTextures() const { return m_textures; }
+
   bool HasTexture(const std::string& name) const { return m_textures.contains(std::string(name)); }
 
   gx::ChirpTexture* GetTexture(const std::string& name) const {

@@ -152,7 +152,7 @@ bool ChirpBinaryTextures::Import(SectionReader& inStream) {
 
 bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
   // Write section header.
-  outStream.writeUint32(FourCC("CTEX").toUint32());
+  outStream.writeFourCC("CTEX");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -163,11 +163,11 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
   outStream.writeAlign16();
 
   athena::io::VectorWriter imageWriter;
-  imageWriter.setEndian(athena::Endian::Little);
+  imageWriter.setEndian(outStream.endian());
   athena::io::VectorWriter paletteWriter;
-  paletteWriter.setEndian(athena::Endian::Little);
+  paletteWriter.setEndian(outStream.endian());
   athena::io::VectorWriter nameWriter;
-  nameWriter.setEndian(athena::Endian::Little);
+  nameWriter.setEndian(outStream.endian());
 
   for (auto& [name, tex] : m_textures) {
     TextureEntry curEntry;
