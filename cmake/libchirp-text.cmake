@@ -12,3 +12,6 @@ add_library(chirp::text ALIAS libchirp_text)
 set_target_properties(libchirp_text PROPERTIES LINKER_LANGUAGE CXX)
 target_link_libraries(libchirp_text PUBLIC chirp)
 target_include_directories(libchirp_text PUBLIC athena-core include)
+
+include(${CMAKE_CURRENT_LIST_DIR}/chirm-schemas.cmake)
+chirp_add_schemas(libchirp_text "${CMAKE_CURRENT_SOURCE_DIR}")
