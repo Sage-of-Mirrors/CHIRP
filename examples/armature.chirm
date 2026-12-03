@@ -1,0 +1,22 @@
+chirp_armature
+# @ introduces a namespace; braces contain named properties. Versions are (major, minor).
+@chirp { version = (0, 1) }
+
+%joints%
+count 2
+# Each row contains name, parent index, child indices, flags, local position, xyzw
+# rotation and scale. 65535 marks a root. (1) is a one-element tuple and () is empty.
+%{ "Root", 65535, (1), 0, (0, 0, 0), (0, 0, 0, 1), (1, 1, 1) }%
+%{ "Tip", 0, (), 0, (0, 1, 0), (0, 0, 0, 1), (1, 1, 1) }%
+
+%skin%
+count 1
+# One CSKN row holds all bindings and all inverse bind matrices.
+# Each binding record contains a tuple of (joint index, weight) pairs.
+# Vertices 0 and 2 follow Root and Tip respectively; vertex 1 blends both.
+# Matrices are twelve floats in row-major order. Tip's matrix undoes its +Y offset.
+%{
+  ((( (0, 1.0) )), (( (0, 0.5), (1, 0.5) )), (( (1, 1.0) ))),
+  ((1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0),
+   (1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0))
+}%

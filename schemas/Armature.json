@@ -1,0 +1,61 @@
+{
+  "document": "chirp_armature",
+  "sections": {
+    "joints": {
+      "fourcc": "CJNT",
+      "row": "Joint",
+      "chunks": [
+        "ChildIndices",
+        "JointNames"
+      ]
+    },
+    "userdata": {
+      "fourcc": "CUSR",
+      "row": "UserEntry",
+      "chunks": [
+        "KeyValues",
+        "Bools",
+        "S64s",
+        "Doubles",
+        "Strings"
+      ]
+    },
+    "skin": {
+      "fourcc": "CSKN",
+      "row": "Skin",
+      "chunks": [
+        "Indices",
+        "Weights",
+        "Matrices"
+      ]
+    }
+  },
+  "records": {
+    "UserEntry": {
+      "key": "string",
+      "value": "keyValue"
+    },
+    "Joint": {
+      "name": "string",
+      "parent": "u16",
+      "children": "u16[]",
+      "flags": "u16",
+      "position": "f32[3]",
+      "rotation": "f32[4]",
+      "scale": "f32[3]"
+    },
+    "Skin": {
+      "bindings": "Binding[]",
+      "matrices": "f32[12][]"
+    },
+    "Binding": {
+      "influences": "Influence[]"
+    },
+    "Influence": {
+      "joint": "u16",
+      "weight": "f32"
+    }
+  },
+  "enums": {},
+  "maxSkinBindings": 10
+}
