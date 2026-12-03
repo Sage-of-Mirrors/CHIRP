@@ -1,34 +1,71 @@
 chirp_model
-# A textured, skinned triangle. Set the project root to this examples directory.
-# @include uses a quoted path. $/ is relative to the project root. Each file is also
-# a complete CHIRM document with its own format, declared on the first line.
+
+# Includes resolve from the project root. Use this directory as the root.
 @include("$/material.chirm")
 @include("$/texture.chirm")
 @include("$/armature.chirm")
-@chirp { version = (0, 1) }
 
-# Namespaced key/value data is stored in CUSR. Namespaces may nest. Use quotes for
-# strings, decimal numbers for integers/floats, and true, false or null for literals.
-@mesh_info {
-  label = "Skinned triangle"
-  visible = true
-  revision = 1
-  unit_scale = 1.0
-  @selection { previous = null }
+@chirp
+{
+    version = (0, 1)
+}
+
+# @ introduces a namespace. Properties can hold strings, numbers, booleans or null.
+@mesh_info
+{
+    label      = "Skinned triangle"
+    visible    = true
+    revision   = 1
+    unit_scale = 1.0
+
+    @selection
+    {
+        previous = null
+    }
 }
 
 %vertex_attributes%
 version = (0, 1)
 count 2
-# Each CVAT row gives the GX attribute, component count selector, component type,
-# exponent and a tuple of values. There are three positions and three UV pairs.
-%{ Position, PositionXyz, Float, 0, ((0, 0, 0), (1, 0, 0), (0, 1, 0)) }%
-%{ TexCoord0, TexCoordSt, Float, 0, ((0, 0), (1, 0), (0, 1)) }%
+
+# The four header fields select the attribute, component count, type and exponent.
+# The tuple below each header contains one value per vertex.
+%{
+    Position, PositionXyz, Float, 0,
+    (
+        (0, 0, 0),
+        (1, 0, 0),
+        (0, 1, 0)
+    )
+}%
+
+%{
+    TexCoord0, TexCoordSt, Float, 0,
+    (
+        (0, 0),
+        (1, 0),
+        (0, 1)
+    )
+}%
 
 %meshes%
 count 1
-# Each CGEO row gives its name, material, minimum/maximum bounds, attribute
-# descriptors and primitives. This mesh has one triangle. Each vertex supplies
-# the position index followed by the UV index, in GX attribute order.
-%{ "Triangle", "Surface", (0, 0, 0), (1, 1, 0),
-   ((Position, Index16), (TexCoord0, Index16)), (((0, 0), (1, 1), (2, 2))) }%
+
+# Name and material are followed by minimum and maximum bounds.
+# The descriptor list names the indexed attributes. Each primitive then lists
+# vertices as (position index, texture coordinate index) in GX attribute order.
+%{
+    "Triangle", "Surface",
+    (0, 0, 0), (1, 1, 0),
+    (
+        (Position,  Index16),
+        (TexCoord0, Index16)
+    ),
+    (
+        (
+            (0, 0),
+            (1, 1),
+            (2, 2)
+        )
+    )
+}%
