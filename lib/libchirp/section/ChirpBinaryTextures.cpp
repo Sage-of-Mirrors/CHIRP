@@ -135,8 +135,9 @@ bool ChirpBinaryTextures::Import(SectionReader& inStream) {
     imgData.resize(curEntry.m_imageDataSize);
     inStream.readUBytesToBuf(imgData.data(), curEntry.m_imageDataSize);
 
+    // TODO: Retool everything here so that palettes are just chunks of memory like image data is.
     if (curEntry.m_paletteDataSize) {
-      SeekToChunk(inStream, static_cast< u8 >(ChunkId::PaletteData), curEntry.m_paletteDataOffset);
+      SeekToChunk(inStream, static_cast< u8 >(ChunkId::PaletteData), m_paletteDataOffset);
 
       auto& paletteData = newTex->GetPaletteData();
       paletteData.resize(curEntry.m_paletteDataSize);
@@ -174,6 +175,7 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
     curEntry.m_width = tex->GetWidth();
     curEntry.m_height = tex->GetHeight();
     curEntry.m_mipCount = tex->GetMipCount();
+    curEntry.m_paletteColorCount = 0;
 
     curEntry.m_imageFormat = tex->GetFormat();
     curEntry.m_paletteFormat = tex->GetPaletteFormat();
@@ -200,7 +202,6 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
     imageWriter.writeUBytes(imageData.data(), imageData.size());
 
     auto& paletteData = tex->GetPaletteData();
-    curEntry.m_paletteColorCount = static_cast< u16 >(paletteData.size() / sizeof(u16));
     if (!paletteData.empty()) {
       curEntry.m_paletteDataSize = static_cast< u32 >(paletteData.size());
       curEntry.m_paletteDataOffset = static_cast< u32 >(paletteWriter.position());
