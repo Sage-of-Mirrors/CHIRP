@@ -107,6 +107,20 @@ bool CheckNamespace(const Format& format, const ChirpTextDocument::UserData& ns)
 }
 } // namespace
 
+std::optional< u8 > FindBinaryEnumValue(std::string_view documentType, std::string_view enumType,
+                                        std::string_view name) {
+  const auto format = Formats.find(documentType);
+  if (format == Formats.end())
+    return {};
+  const auto type = format->second.enums.find(enumType);
+  if (type == format->second.enums.end())
+    return {};
+  const auto value = type->second.find(name);
+  if (value == type->second.end() || !std::in_range< u8 >(value->second))
+    return {};
+  return static_cast< u8 >(value->second);
+}
+
 bool HasBinarySchema(std::string_view name) { return Formats.contains(name); }
 
 void ValidateBinaryRecords(const ChirpTextDocument& document, ChirpDiagnosticBag& diagnostics,

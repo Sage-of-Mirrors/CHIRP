@@ -1,6 +1,7 @@
 #pragma once
 #include "libchirp-text/ChirpTextDocument.hpp"
 #include "libchirp/ChirpDiagnostic.hpp"
+#include <optional>
 
 namespace chirp::text {
 class ChirpTextSchema {
@@ -41,5 +42,7 @@ public:
   void Validate(const ChirpTextDocument& document, ChirpDiagnosticBag& diagnostics) const override {
   }
 };
+std::optional< u8 > FindBinaryEnumValue(std::string_view documentType, std::string_view enumType,
+                                        std::string_view name);
 const ChirpTextSchema* FindBinarySchema(std::string_view documentType);
 } // namespace chirp::text
