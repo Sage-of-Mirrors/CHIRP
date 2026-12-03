@@ -84,13 +84,16 @@ def main():
     args = parser.parse_args()
     names = args.format or formats
     outputs = {}
-    for domain in ["Common", *names]:
+    def domains_for(name):
+        profile = importlib.import_module("chirm_formats." + name)
+        return ["Common", name, *getattr(profile, "INCLUDES", ())]
+
+    for domain in dict.fromkeys(domain for name in names for domain in domains_for(name)):
         definitions = catalog(domain)
         del definitions["document"]
         outputs[Path("types") / (domain + ".json")] = definitions
     for name in names:
-        profile = importlib.import_module("chirm_formats." + name)
-        domains = ["Common", name, *getattr(profile, "INCLUDES", ())]
+        domains = domains_for(name)
         def reference(domain, key):
             return {"file": "types/" + domain + ".json", "jsonPath": "$." + key}
         document = {"document": "chirp_" + name.lower()}
