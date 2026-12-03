@@ -3,6 +3,8 @@ import json
 import sys
 from pathlib import Path
 
+from chirm_schema_refs import load_schema
+
 
 def entries(items):
     return "{" + ",\n".join(items) + "}"
@@ -21,7 +23,7 @@ def profile(data):
 def main(output, inputs):
     profiles = {}
     for source in inputs:
-        data = json.loads(Path(source).read_text())
+        data = load_schema(Path(source))
         name = data["document"]
         if name in profiles:
             raise ValueError("duplicate CHIRM document type " + name)

@@ -28,12 +28,12 @@ def members(path, kind):
 
 
 def catalog(format_name):
-    module = importlib.import_module("chirm_formats." + format_name)
-    profiles = [module, *(importlib.import_module("chirm_formats." + name)
-                          for name in getattr(module, "INCLUDES", ()))]
-    records = {"UserEntry": {"key": "string", "value": "keyValue"}}
-    tables = {"ChirpBinaryUserdata": ("userdata", "UserEntry")}
-    for profile in profiles:
+    records, tables = {}, {}
+    if format_name == "Common":
+        records["UserEntry"] = {"key": "string", "value": "keyValue"}
+        tables["ChirpBinaryUserdata"] = ("userdata", "UserEntry")
+    else:
+        profile = importlib.import_module("chirm_formats." + format_name)
         tables.update(profile.SECTIONS)
         for name, fields in getattr(profile, "FIELDS", {}).items():
             records[name] = dict(pair.split(":") for pair in fields.split())
@@ -68,7 +68,7 @@ def catalog(format_name):
         raise ValueError(f"unknown field types: {unknown}")
     result = {"document": "chirp_" + format_name.lower(), "sections": sections, "records": records,
               "enums": {k: v for k, v in enums.items() if k in used}}
-    if getattr(module, "SKIN_LIMIT", False):
+    if format_name == "Armature":
         header = source(HEADERS / "section/ChirpBinarySkin.hpp")
         result["maxSkinBindings"] = int(re.search(r"kMaxSkinBindCount\{(\d+)\}", header)[1])
     return result
@@ -83,15 +83,32 @@ def main():
     parser.add_argument("--catalog-dir", type=Path, default=ROOT / "schemas")
     args = parser.parse_args()
     names = args.format or formats
+    outputs = {}
+    for domain in ["Common", *names]:
+        definitions = catalog(domain)
+        del definitions["document"]
+        outputs[Path("types") / (domain + ".json")] = definitions
     for name in names:
-        content = json.dumps(catalog(name), indent=2) + "\n"
-        path = args.catalog_dir / (name + ".json")
+        profile = importlib.import_module("chirm_formats." + name)
+        domains = ["Common", name, *getattr(profile, "INCLUDES", ())]
+        def reference(domain, key):
+            return {"file": "types/" + domain + ".json", "jsonPath": "$." + key}
+        document = {"document": "chirp_" + name.lower()}
+        for key in ("sections", "records", "enums"):
+            document[key] = [reference(domain, key) for domain in domains]
+        if "Armature" in domains:
+            document["maxSkinBindings"] = reference("Armature", "maxSkinBindings")
+        outputs[Path(name + ".json")] = document
+    for relative, obj in outputs.items():
+        path = args.catalog_dir / relative
+        content = json.dumps(obj, indent=2) + "\n"
         if args.check:
             if not path.exists() or path.read_text() != content:
                 parser.exit(1, f"{path} needs regeneration\n")
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
+
 
 
 if __name__ == "__main__":

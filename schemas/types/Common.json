@@ -1,0 +1,22 @@
+{
+  "sections": {
+    "userdata": {
+      "fourcc": "CUSR",
+      "row": "UserEntry",
+      "chunks": [
+        "KeyValues",
+        "Bools",
+        "S64s",
+        "Doubles",
+        "Strings"
+      ]
+    }
+  },
+  "records": {
+    "UserEntry": {
+      "key": "string",
+      "value": "keyValue"
+    }
+  },
+  "enums": {}
+}
