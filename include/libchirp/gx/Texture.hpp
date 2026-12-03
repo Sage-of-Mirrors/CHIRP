@@ -58,6 +58,13 @@ public:
   bool GetBiasClamp() const { return m_biasClamp; }
   bool GetEdgeLod() const { return m_edgeLod; }
 
+  // Import DDS/BC1 or TGA pixels into tiled GX memory. Packed words are big-endian.
+  // For indexed formats a nonzero paletteCount requires that many TGA color-map entries.
+  void ImportImage(const std::filesystem::path& path, u16 paletteCount = 0);
+  void ExportImage(const std::filesystem::path& path) const;
+
+  const ChirpPaletteData& GetPaletteData() const { return m_palette; }
+  const ChirpImageData& GetImageData() const { return m_data; }
   ChirpPaletteData& GetPaletteData() { return m_palette; }
   ChirpImageData& GetImageData() { return m_data; }
 
