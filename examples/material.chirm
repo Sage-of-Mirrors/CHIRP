@@ -1,0 +1,43 @@
+chirp_material
+@chirp { version = (0, 1) }
+
+%materials%
+count 1
+# One material row contains name, TEV stages, texture names, coordinate generators,
+# coordinate matrices, light channels, indirect stages and the pixel engine state.
+# Commas separate fields. Parentheses nest records, fixed arrays and variable lists.
+# Bare identifiers select the GX enumerator for that field; resource names are quoted.
+#
+# TEV stage: color combiner, alpha combiner, order, stage colors.
+# Each combiner supplies A/B/C/D, operation, bias, scale, clamp and output register.
+# Order selects coordinate, texture map and raster channel. Colors select konst and
+# swap registers, followed by four signed register colors, four konst colors and
+# four RGBA swizzle tables.
+#
+# Light: channel, ambient/material sources, light mask, diffuse/attenuation functions,
+# then two ambient and two material colors. The indirect stage gives direct/indirect
+# IDs, format, bias, matrix, S/T wrap, add-previous, LOD, alpha, coordinate, map,
+# S/T scale, matrix exponent and a 3x4 matrix.
+#
+# Pixel state: RGB/alpha write enables, dither, cull, alpha comparison, blend,
+# fog and depth state. Fog stores type, start/end/near/far, color and range adjustment.
+%{
+  "Surface",
+  (((Zero, Zero, Zero, TexColor, Add, Bias_0, Scale_1, true, TevPrev),
+    (Zero, Zero, Zero, TexAlpha, Add, Bias_0, Scale_1, true, TevPrev),
+    (TexCoord_0, TexMap_0, Color_0),
+    (KColorSel_8_8, KAlphaSel_8_8, SwapSel_0, SwapSel_0,
+     ((0,0,0,0), (0,0,0,0), (0,0,0,0), (0,0,0,0)),
+     ((255,255,255,255), (255,0,0,255), (0,255,0,255), (0,0,255,255)),
+     ((Red,Green,Blue,Alpha), (Red,Red,Red,Alpha), (Green,Green,Green,Alpha), (Blue,Blue,Blue,Alpha))))),
+  ("Checker"),
+  ((Mtx_2_4, Tex_0, TexMtx_0)),
+  ((Mtx_2_4, (1,0,0,0, 0,1,0,0, 0,0,1,0))),
+  ((Color_0, Register, Register, 1, Clamp, None,
+    ((32,32,32,255), (0,0,0,255)), ((255,255,255,255), (255,255,255,255)))),
+  ((0, 0, IndTexFmt_8, IndTexBias_NONE, IndTexMtxId_Off, IndTexWrap_Off, IndTexWrap_Off,
+    false, false, IndTexAlphaSel_Off, TexCoord_0, TexMap_0, IndTexScale_1, IndTexScale_1,
+    0, (1,0,0,0, 0,1,0,0, 0,0,1,0))),
+  (true, true, false, Back, (Always,0,And,Always,0), (None,One,Zero,Copy),
+   (None,0,1,0,1,(0,0,0,255),false,0,(0,0,0,0,0,0,0,0,0,0)), (true,LEqual,true,false))
+}%
