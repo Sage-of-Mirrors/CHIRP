@@ -1,0 +1,34 @@
+chirp_model
+# A textured, skinned triangle. Set the project root to this examples directory.
+# @include uses a quoted path. $/ is relative to the project root. Each file is also
+# a complete CHIRM document with its own format, declared on the first line.
+@include("$/material.chirm")
+@include("$/texture.chirm")
+@include("$/armature.chirm")
+@chirp { version = (0, 1) }
+
+# Namespaced key/value data is stored in CUSR. Namespaces may nest. Use quotes for
+# strings, decimal numbers for integers/floats, and true, false or null for literals.
+@mesh_info {
+  label = "Skinned triangle"
+  visible = true
+  revision = 1
+  unit_scale = 1.0
+  @selection { previous = null }
+}
+
+%vertex_attributes%
+version = (0, 1)
+count 2
+# Each CVAT row gives the GX attribute, component count selector, component type,
+# exponent and a tuple of values. There are three positions and three UV pairs.
+%{ Position, PositionXyz, Float, 0, ((0, 0, 0), (1, 0, 0), (0, 1, 0)) }%
+%{ TexCoord0, TexCoordSt, Float, 0, ((0, 0), (1, 0), (0, 1)) }%
+
+%meshes%
+count 1
+# Each CGEO row gives its name, material, minimum/maximum bounds, attribute
+# descriptors and primitives. This mesh has one triangle. Each vertex supplies
+# the position index followed by the UV index, in GX attribute order.
+%{ "Triangle", "Surface", (0, 0, 0), (1, 1, 0),
+   ((Position, Index16), (TexCoord0, Index16)), (((0, 0), (1, 1), (2, 2))) }%
