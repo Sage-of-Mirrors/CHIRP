@@ -6,3 +6,7 @@ Character Intermediate Representation Pipeline for GX/Flipper.
 Configure with `-DCHIRP_BUILD_BLENDER=ON` and build the `chirp-blender` target with CMake 3.26 or later and CPython development headers for 3.11 or later. Install `blender/chirp_io.zip` from disk in Blender 4.2 or later on the build platform.
 
 Use **File → Import → CHIRM Model** to load a model into its own collection. The project root resolves `$/` texture and material references. **File → Export → CHIRM Model** writes the imported collection, or the selected meshes for a new model. Game extensions can register model material providers with `register_provider`. The base reads and writes CHIRM through Blender's Python API and the native CHIRM parser.
+
+A provider can build shader nodes with the extension's `MaterialRenderer` and `TextureStage` API. Pass an ordered list of stages to `renderer.material(name, stages)`. A stage carries an image, UV layer, per-axis wrap modes, magnification filter and optional `transform(tree, uv_socket)` callback. The callback returns the shader socket to sample before wrapping. Subclasses can override `coordinates`, `sample` or `combine` for game-specific rendering.
+
+For alternate sets, the provider returned by `open` exposes ordered `set_names` and implements `material_for_set(binding, index)`. Blender keeps each set's material datablocks in the model collection. Use **Collection Properties → CHIRM Material Sets** to switch the whole model while keeping its face assignments and export bindings.

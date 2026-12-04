@@ -6,6 +6,7 @@ from tempfile import NamedTemporaryFile
 import bpy
 
 from . import _chirp
+from .renderer import MaterialRenderer, TextureStage
 
 ATTRIBUTES = (["PositionMatrixIndex"] + [f"Tex{i}MatrixIndex" for i in range(8)]
               + ["Position", "Normal", "Color0", "Color1"] + [f"TexCoord{i}" for i in range(8)])
@@ -59,58 +60,8 @@ def parse_model(source):
 
 
 def texture_material(name, samples):
-    """Build a static texture preview. Each sample explicitly selects its UV layer."""
-    material = bpy.data.materials.new(name)
-    if samples:
-        material.use_nodes = True
-        tree = material.node_tree
-        color = None
-        for image, channel, wrap_s, wrap_t, mag in samples:
-            uv = tree.nodes.new("ShaderNodeUVMap")
-            uv.uv_map = channel
-            sample = tree.nodes.new("ShaderNodeTexImage")
-            sample.image = image
-            sample.interpolation = "Closest" if mag in (0, "Near") else "Linear"
-            wraps = {0: "EXTEND", 1: "REPEAT", 2: "MIRROR", "Clamp": "EXTEND",
-                     "Repeat": "REPEAT", "Mirror": "MIRROR"}
-            modes = (wraps[wrap_s], wraps[wrap_t])
-            vector = uv.outputs["UV"]
-            if modes[0] == modes[1]:
-                sample.extension = modes[0]
-            else:
-                split = tree.nodes.new("ShaderNodeSeparateXYZ")
-                join = tree.nodes.new("ShaderNodeCombineXYZ")
-                tree.links.new(vector, split.inputs[0])
-                sample.extension = "REPEAT"
-                for axis, mode in enumerate(modes):
-                    component = split.outputs[axis]
-                    if mode == "MIRROR":
-                        mirror = tree.nodes.new("ShaderNodeMath")
-                        mirror.operation = "PINGPONG"
-                        mirror.inputs[1].default_value = 1
-                        tree.links.new(component, mirror.inputs[0])
-                        component = mirror.outputs[0]
-                    if mode != "REPEAT":
-                        clamp = tree.nodes.new("ShaderNodeClamp")
-                        half = 0.5 / image.size[axis]
-                        clamp.inputs["Min"].default_value = half
-                        clamp.inputs["Max"].default_value = 1 - half
-                        tree.links.new(component, clamp.inputs["Value"])
-                        component = clamp.outputs[0]
-                    tree.links.new(component, join.inputs[axis])
-                vector = join.outputs[0]
-            tree.links.new(vector, sample.inputs["Vector"])
-            output = sample.outputs["Color"]
-            if color is not None:
-                multiply = tree.nodes.new("ShaderNodeMixRGB")
-                multiply.blend_type = "MULTIPLY"
-                multiply.inputs[0].default_value = 1
-                tree.links.new(color, multiply.inputs[1])
-                tree.links.new(output, multiply.inputs[2])
-                output = multiply.outputs[0]
-            color = output
-        tree.links.new(color, tree.nodes.get("Principled BSDF").inputs["Base Color"])
-    return material
+    """Compatibility API for providers using five-element texture tuples."""
+    return MaterialRenderer().material(name, [TextureStage(*sample) for sample in samples])
 
 
 def gx_slot(value, prefix):
@@ -177,8 +128,8 @@ class ModelMaterials:
                     image.pack()
                     self.images[path] = image
                 definition = self.textures[texture]
-                samples.append((self.images[path], f"TexCoord{channel}", definition[7], definition[8], definition[10]))
-        return texture_material(name, samples)
+                samples.append(TextureStage(self.images[path], f"TexCoord{channel}", definition[7], definition[8], definition[10]))
+        return MaterialRenderer().material(name, samples)
 
 
 def import_object(collection, name, ordinals, geometry, arrays, bindings_source, provider, materials):
@@ -190,6 +141,7 @@ def import_object(collection, name, ordinals, geometry, arrays, bindings_source,
     faces = []
     sources, primitives, material_indices = [], [], []
     slots, columns = {}, {}
+    set_names = getattr(bindings_source, "set_names", ())
     for ordinal in ordinals:
         row_name, default, _, _, descriptors, batches = geometry[ordinal]
         attrs = sorted((attribute(a) for a, _ in descriptors), key=ATTRIBUTES.index)
@@ -207,16 +159,20 @@ def import_object(collection, name, ordinals, geometry, arrays, bindings_source,
                 continue
             binding = provider.binding(ordinal, prim, default) if provider else default
             if binding not in materials:
-                materials[binding] = bindings_source.material(binding)
-                materials[binding]["chirm_binding"] = binding
-            mat = materials[binding]
+                variants = materials[binding] = []
+                for index in range(max(1, len(set_names))):
+                    mat = (bindings_source.material_for_set(binding, index) if set_names
+                           else bindings_source.material(binding))
+                    mat["chirm_binding"] = binding
+                    variants.append(mat)
             if binding not in slots:
                 slots[binding] = len(mesh.materials)
-                mesh.materials.append(mat)
-            if mat.use_nodes:
-                for node in mat.node_tree.nodes:
-                    if node.type == "UVMAP" and node.uv_map not in attrs:
-                        raise ValueError(f"{row_name}: missing {node.uv_map} for {mat.name}")
+                mesh.materials.append(materials[binding][0])
+            for mat in materials[binding]:
+                if mat.use_nodes:
+                    for node in mat.node_tree.nodes:
+                        if node.type == "UVMAP" and node.uv_map not in attrs:
+                            raise ValueError(f"{row_name}: missing {node.uv_map} for {mat.name}")
             for start in range(0, len(corners), 3):
                 face = []
                 for v in corners[start:start+3]:
@@ -283,6 +239,14 @@ def import_model(path, root=None):
             groups = {path.stem: list(range(len(geometry)))}
         for name, ordinals in groups.items():
             import_object(collection, name, ordinals, geometry, arrays, bindings_source, provider, materials)
+        names = getattr(bindings_source, "set_names", ())
+        if len(names) > 1:
+            # Blender ID properties retain material references through save and reload.
+            collection["chirm_material_sets"] = {
+                str(i): {"name": label, "slots": {str(j): variants[i]
+                           for j, variants in enumerate(materials.values())}}
+                for i, label in enumerate(names)}
+            collection["chirm_active_set"] = 0
         collection["chirm_source"] = source
         collection["chirm_provider"] = key
         bpy.context.scene.collection.children.link(collection)
@@ -293,9 +257,10 @@ def import_model(path, root=None):
             bpy.data.objects.remove(obj, do_unlink=True)
             bpy.data.meshes.remove(mesh)
         bpy.data.collections.remove(collection)
-        for mat in materials.values():
-            if not mat.users:
-                bpy.data.materials.remove(mat)
+        for variants in materials.values():
+            for mat in variants:
+                if not mat.users:
+                    bpy.data.materials.remove(mat)
         raise
 
 

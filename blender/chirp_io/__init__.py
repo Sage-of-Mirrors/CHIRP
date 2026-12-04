@@ -1,8 +1,9 @@
 import bpy
-from bpy.props import StringProperty
+from bpy.props import IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
 from . import model
+from .renderer import MaterialRenderer, TextureStage
 
 
 def register_provider(name, provider):
@@ -53,6 +54,51 @@ class ExportModel(bpy.types.Operator, ExportHelper):
             return {"CANCELLED"}
 
 
+class SelectMaterialSet(bpy.types.Operator):
+    bl_idname = "chirm.select_material_set"
+    bl_label = "Select CHIRM Material Set"
+    bl_options = {"UNDO"}
+    collection: StringProperty()
+    index: IntProperty(min=0)
+
+    def execute(self, context):
+        owner = bpy.data.collections.get(self.collection)
+        sets = owner.get("chirm_material_sets", {}) if owner else {}
+        if str(self.index) not in sets:
+            self.report({"ERROR"}, "Material set is unavailable")
+            return {"CANCELLED"}
+        slots = sets[str(self.index)]["slots"].values()
+        variants = {m["chirm_binding"]: m for m in slots}
+        for obj in owner.objects:
+            for slot in obj.material_slots:
+                binding = slot.material.get("chirm_binding") if slot.material else None
+                if binding in variants:
+                    slot.material = variants[binding]
+        owner["chirm_active_set"] = self.index
+        return {"FINISHED"}
+
+
+class MaterialSetsPanel(bpy.types.Panel):
+    bl_label = "CHIRM Material Sets"
+    bl_idname = "COLLECTION_PT_chirm_material_sets"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "collection"
+
+    @classmethod
+    def poll(cls, context):
+        return context.collection and "chirm_material_sets" in context.collection
+
+    def draw(self, context):
+        owner = context.collection
+        sets = owner["chirm_material_sets"]
+        for i in range(len(sets)):
+            op = self.layout.operator(SelectMaterialSet.bl_idname, text=sets[str(i)]["name"],
+                                      depress=i == owner["chirm_active_set"])
+            op.collection = owner.name
+            op.index = i
+
+
 def import_menu(self, context):
     self.layout.operator(ImportModel.bl_idname, text="CHIRM Model (.chirm)")
 
@@ -64,6 +110,8 @@ def export_menu(self, context):
 def register():
     bpy.utils.register_class(ImportModel)
     bpy.utils.register_class(ExportModel)
+    bpy.utils.register_class(SelectMaterialSet)
+    bpy.utils.register_class(MaterialSetsPanel)
     bpy.types.TOPBAR_MT_file_import.append(import_menu)
     bpy.types.TOPBAR_MT_file_export.append(export_menu)
 
@@ -71,5 +119,7 @@ def register():
 def unregister():
     bpy.types.TOPBAR_MT_file_import.remove(import_menu)
     bpy.types.TOPBAR_MT_file_export.remove(export_menu)
+    bpy.utils.unregister_class(MaterialSetsPanel)
+    bpy.utils.unregister_class(SelectMaterialSet)
     bpy.utils.unregister_class(ExportModel)
     bpy.utils.unregister_class(ImportModel)

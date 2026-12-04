@@ -8,7 +8,7 @@ target_link_libraries(_chirp PRIVATE chirp::syntax)
 
 set(package "${CMAKE_CURRENT_BINARY_DIR}/chirp_io")
 set_target_properties(_chirp PROPERTIES LIBRARY_OUTPUT_DIRECTORY "$<1:${package}>")
-set(files __init__.py model.py blender_manifest.toml)
+set(files __init__.py model.py renderer.py blender_manifest.toml)
 foreach(file IN LISTS files)
   configure_file(chirp_io/${file} "${package}/${file}" COPYONLY)
 endforeach()
