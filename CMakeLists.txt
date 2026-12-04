@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(CHIRP_BUILD_CLI "Build chirp-cli" ON)
 option(CHIRP_BUILD_TEXT_LIB "Build libchirp-text" ON)
+option(CHIRP_BUILD_BLENDER "Build the CHIRM Blender extension" OFF)
 
 add_subdirectory(extern)
 
@@ -14,6 +15,9 @@ include(cmake/libchirp.cmake)
 
 if (CHIRP_BUILD_TEXT_LIB)
   include(cmake/libchirp-text.cmake)
+endif()
+if(CHIRP_BUILD_BLENDER)
+  add_subdirectory(blender)
 endif()
 if (CHIRP_BUILD_CLI)
   include(cmake/chirp-cli.cmake)
