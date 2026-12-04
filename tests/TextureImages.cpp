@@ -72,16 +72,16 @@ void CheckContainerOrder(const fs::path& root) {
       throw std::runtime_error("Invalid GX RGB565 byte order");
 }
 
-void CheckMixedMips() {
+void CheckMixedMips(u16 rootMask) {
   using namespace chirp::binary;
   ChirpBinary binary;
   auto* section = binary.CreateSection< ChirpBinaryTextures >("CTEX");
   auto* texture = section->CreateTexture("mixed", 8, 8, TexFmt::I8, PaletteFmt::IA8, 4);
   Bytes packed(96);
   packed[64] = 0xab;
-  texture->UnpackMipLevels(0x0a, packed);
+  texture->UnpackMipLevels(0x0a, packed, rootMask);
   const auto expanded = texture->GetImageData();
-  if (expanded.size() != 160 || expanded[96] != 0xab || expanded[128] != 0xab ||
+  if (expanded.size() != 160 || expanded[96] != 0xab || expanded[128] != (rootMask ? 0 : 0xab) ||
       texture->PackMipLevels() != packed)
     throw std::runtime_error("incorrect mixed GX chain");
   for (const auto order : {athena::Endian::Big, athena::Endian::Little}) {
@@ -95,8 +95,12 @@ void CheckMixedMips() {
     ChirpBinary round;
     if (!round.Import(reader))
       throw std::runtime_error("cannot read mixed CTEX");
-    auto* result = round.GetSection< ChirpBinaryTextures >("CTEX")->GetTexture("mixed");
-    if (!result || result->GetGeneratedMipMask() != 0x0a || result->GetImageData() != expanded)
+    auto* textures = round.GetSection< ChirpBinaryTextures >("CTEX");
+    if (textures->GetMajorVersion() != 0 || textures->GetMinorVersion() != 2)
+      throw std::runtime_error("mixed mip source selection requires CTEX 0.2");
+    auto* result = textures->GetTexture("mixed");
+    if (!result || result->GetRootMipMask() != rootMask || result->GetGeneratedMipMask() != 0x0a ||
+        result->GetImageData() != expanded)
       throw std::runtime_error("mixed CTEX lost authored data or mip mask");
   }
   for (const u16 mask : {1, 16, 0}) {
@@ -235,7 +239,8 @@ int main(int argc, char** argv) {
     const chirp::ChirpTemporaryFolder workspace(argv[1]);
     const auto& root = workspace.GetPath();
     chirp::Init();
-    CheckMixedMips();
+    CheckMixedMips(0);
+    CheckMixedMips(8);
     CheckContainerOrder(root);
     CheckCmprTransparency(root);
     for (auto fmt : {TexFmt::I4, TexFmt::C4, TexFmt::CMPR})

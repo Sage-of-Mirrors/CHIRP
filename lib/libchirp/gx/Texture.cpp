@@ -482,17 +482,17 @@ void ValidateMipMask(const ChirpTexture& texture, u16 mask) {
             !(mask & 1) && !(unsigned(mask) >> count),
         "invalid CTEX mip layout");
 }
-std::optional< std::vector< u8 > >
-GenerateTextureMip(TexFmt format, unsigned width, unsigned height, std::span< const u8 > previous) {
-
-  const unsigned w = std::max(1u, width / 2);
-  const unsigned h = std::max(1u, height / 2);
+std::optional< std::vector< u8 > > GenerateTextureMip(TexFmt format, unsigned width,
+                                                      unsigned height, std::span< const u8 > source,
+                                                      unsigned shift) {
+  const unsigned w = std::max(1u, width >> shift);
+  const unsigned h = std::max(1u, height >> shift);
   const auto tile = Layout(format);
   std::vector< u8 > next(LevelSize(format, w, h));
   for (unsigned y = 0; y < h; ++y) {
     for (unsigned x = 0; x < w; ++x) {
-      const unsigned sx = 2 * x, sy = 2 * y;
-      auto src = previous.subspan(TileOffset(tile, width, sx, sy), tile.bytes);
+      const unsigned sx = x << shift, sy = y << shift;
+      auto src = source.subspan(TileOffset(tile, width, sx, sy), tile.bytes);
       auto dst = std::span(next).subspan(TileOffset(tile, w, x, y), tile.bytes);
       const auto from = (sy % tile.h) * tile.w + sx % tile.w;
       const auto to = (y % tile.h) * tile.w + x % tile.w;
@@ -539,7 +539,7 @@ void ChirpTexture::ImportImage(const Path& path, u16 colors) {
     Check(!colors, "unexpected CTEX palette count for CMPR");
     m_data = ReadDds(*this, Input{bytes});
     m_palette.clear();
-    m_generatedMipMask = 0;
+    m_generatedMipMask = m_rootMipMask = 0;
     return;
   }
   for (unsigned i = 0; i < GetMipCount(); i++) {
@@ -569,7 +569,7 @@ void ChirpTexture::ImportImage(const Path& path, u16 colors) {
   }
   m_data = std::move(imageData);
   m_palette = std::move(paletteData);
-  m_generatedMipMask = 0;
+  m_generatedMipMask = m_rootMipMask = 0;
 }
 void ChirpTexture::ExportImage(const Path& path) const {
   Validate(*this, path);
@@ -634,19 +634,23 @@ ChirpTexture ChirpTexture::GetMipImage(unsigned level) const {
   return image;
 }
 
-u16 ChirpTexture::FindRegenerableMipLevels() const {
+u16 ChirpTexture::FindRegenerableMipLevels(MipSource source) const {
   ValidateMipMask(*this, 0);
   Input input{m_data};
-  std::span< const u8 > previous;
+  std::span< const u8 > previous, base;
   u16 mask = 0;
   for (unsigned i = 0; i < m_mipCount; ++i) {
     const auto size = GetMipByteSize(i);
     if (input.data.size() < size)
       return 0; // Preserve legacy short images verbatim.
     const auto bytes = input.Take(size);
-    if (i) {
-      auto generated =
-          GenerateTextureMip(m_format, Dim(m_width, i - 1), Dim(m_height, i - 1), previous);
+    if (i == 0) {
+      base = bytes;
+    } else {
+      const bool root = source == MipSource::Root;
+      const unsigned parent = root ? 0 : i - 1;
+      auto generated = GenerateTextureMip(m_format, Dim(m_width, parent), Dim(m_height, parent),
+                                          root ? base : previous, i - parent);
       if (generated && std::ranges::equal(*generated, bytes))
         mask |= u16(1u << i);
     }
@@ -655,19 +659,30 @@ u16 ChirpTexture::FindRegenerableMipLevels() const {
   return input.data.empty() ? mask : 0;
 }
 
-void ChirpTexture::SetGeneratedMipMask(u16 mask) {
-  if (mask) {
-    ValidateMipMask(*this, mask);
-    Check(!(mask & ~FindRegenerableMipLevels()), "stored mip differs from regenerated GX data");
-  }
+void ChirpTexture::ValidateGeneratedMips(u16 mask, u16 rootMask) const {
+  Check(!(rootMask & ~mask), "root source selected for an authored level");
+  if (!mask)
+    return;
+  ValidateMipMask(*this, mask);
+  const u16 previous = mask & ~rootMask;
+  if (previous)
+    Check(!(previous & ~FindRegenerableMipLevels()),
+          "stored mip differs from its preceding source");
+  if (rootMask)
+    Check(!(rootMask & ~FindRegenerableMipLevels(MipSource::Root)),
+          "stored mip differs from its root source");
+}
+
+void ChirpTexture::SetGeneratedMipMask(u16 mask, u16 rootMask) {
+  ValidateGeneratedMips(mask, rootMask);
   m_generatedMipMask = mask;
+  m_rootMipMask = rootMask;
 }
 
 ChirpTexture::ChirpImageData ChirpTexture::PackMipLevels() const {
   if (!m_generatedMipMask)
     return m_data;
-  Check(!(m_generatedMipMask & ~FindRegenerableMipLevels()),
-        "generated mip no longer matches GX data");
+  ValidateGeneratedMips(m_generatedMipMask, m_rootMipMask);
   Input input{m_data};
   Bytes packed;
   for (unsigned i = 0; i < m_mipCount; ++i) {
@@ -678,7 +693,8 @@ ChirpTexture::ChirpImageData ChirpTexture::PackMipLevels() const {
   return packed;
 }
 
-void ChirpTexture::UnpackMipLevels(u16 mask, std::span< const u8 > stored) {
+void ChirpTexture::UnpackMipLevels(u16 mask, std::span< const u8 > stored, u16 rootMask) {
+  Check(!(rootMask & ~mask), "root source selected for an authored level");
   ValidateMipMask(*this, mask);
   Bytes chain;
   Input input{stored};
@@ -686,8 +702,11 @@ void ChirpTexture::UnpackMipLevels(u16 mask, std::span< const u8 > stored) {
   for (unsigned i = 0; i < m_mipCount; ++i) {
     const auto start = chain.size();
     if (mask & (1u << i)) {
-      auto mip = GenerateTextureMip(m_format, Dim(m_width, i - 1), Dim(m_height, i - 1),
-                                    std::span(chain).subspan(previous));
+      const bool root = rootMask & (1u << i);
+      const unsigned parent = root ? 0 : i - 1;
+      const auto source = std::span(chain).subspan(root ? 0 : previous, GetMipByteSize(parent));
+      auto mip = GenerateTextureMip(m_format, Dim(m_width, parent), Dim(m_height, parent), source,
+                                    i - parent);
       Check(mip.has_value(), "cannot regenerate CMPR mip from these endpoints");
       chain.insert(chain.end(), mip->begin(), mip->end());
     } else {
@@ -699,9 +718,10 @@ void ChirpTexture::UnpackMipLevels(u16 mask, std::span< const u8 > stored) {
   Check(input.data.empty(), "extra bytes after stored mip levels");
   m_data = std::move(chain);
   m_generatedMipMask = mask;
+  m_rootMipMask = rootMask;
 }
 
-void ChirpTexture::ImportMipImages(const MipImagePaths& paths, u16 colors) {
+void ChirpTexture::ImportMipImages(const MipImagePaths& paths, u16 colors, u16 rootMask) {
   ValidateMipMask(*this, 0);
   Check(paths.size() == m_mipCount && paths.front(),
         "expected an authored base and one entry per mip");
@@ -720,7 +740,7 @@ void ChirpTexture::ImportMipImages(const MipImagePaths& paths, u16 colors) {
       Check(palette == image.m_palette, "mip palette mismatch");
     packed.insert(packed.end(), image.m_data.begin(), image.m_data.end());
   }
-  UnpackMipLevels(mask, packed);
+  UnpackMipLevels(mask, packed, rootMask);
   m_palette = std::move(palette);
 }
 } // namespace chirp::gx

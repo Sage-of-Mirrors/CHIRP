@@ -67,16 +67,18 @@ public:
   void ImportImage(const std::filesystem::path& path, u16 paletteCount = 0);
   void ExportImage(const std::filesystem::path& path) const;
 
+  enum class MipSource { Previous, Root };
   using MipImagePaths = std::vector< std::optional< std::filesystem::path > >;
-  // Paths are in level order. An empty path entry regenerates that level from its predecessor.
-  void ImportMipImages(const MipImagePaths& paths, u16 paletteCount = 0);
+  // Empty paths generate from the preceding level or, for bits set in rootMask, from level zero.
+  void ImportMipImages(const MipImagePaths& paths, u16 paletteCount = 0, u16 rootMask = 0);
   ChirpTexture GetMipImage(unsigned level) const;
   size_t GetMipByteSize(unsigned level) const;
   u16 GetGeneratedMipMask() const { return m_generatedMipMask; }
-  u16 FindRegenerableMipLevels() const;
-  void SetGeneratedMipMask(u16 mask);
+  u16 GetRootMipMask() const { return m_rootMipMask; }
+  u16 FindRegenerableMipLevels(MipSource source = MipSource::Previous) const;
+  void SetGeneratedMipMask(u16 mask, u16 rootMask = 0);
   ChirpImageData PackMipLevels() const;
-  void UnpackMipLevels(u16 generatedMask, std::span< const u8 > stored);
+  void UnpackMipLevels(u16 generatedMask, std::span< const u8 > stored, u16 rootMask = 0);
 
   const ChirpPaletteData& GetPaletteData() const { return m_palette; }
   const ChirpImageData& GetImageData() const { return m_data; }
@@ -116,6 +118,8 @@ private:
 
   ChirpTexture MakeMipImage(unsigned level) const;
   u16 m_generatedMipMask = 0;
+  u16 m_rootMipMask = 0;
+  void ValidateGeneratedMips(u16 mask, u16 rootMask) const;
   ChirpPaletteData m_palette;
   ChirpImageData m_data;
 };

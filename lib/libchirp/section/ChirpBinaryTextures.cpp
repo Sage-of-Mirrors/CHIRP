@@ -23,7 +23,8 @@ struct TextureEntry {
   /*0x0F*/ chirp::gx::TexFilter m_magFilter;
   /*0x10*/ chirp::gx::Anisotropy m_anisotropy;
 
-  // CTEX 0.2 uses bit 0 for a generated-level mask before the image bytes.
+  // Bit 0 prefixes image data with a generated-level mask (0.2).
+  // Bit 1 adds a second mask selecting level zero as the source.
   /*0x11*/ u8 m_imageFlags;
 
   // LOD values.
@@ -137,16 +138,19 @@ bool ChirpBinaryTextures::Import(SectionReader& inStream) {
       return false;
     auto size = curEntry.m_imageDataSize;
     if (m_versionMajor == 0 && m_versionMinor >= 2 && curEntry.m_imageFlags != 0) {
-      if (curEntry.m_imageFlags != 1 || size < sizeof(u16))
+      const bool hasRootMask = curEntry.m_imageFlags == 3;
+      const size_t headerSize = hasRootMask ? 2 * sizeof(u16) : sizeof(u16);
+      if ((!hasRootMask && curEntry.m_imageFlags != 1) || size < headerSize)
         return false;
       const u16 mask = inStream.readUint16();
-      if (!mask)
+      const u16 rootMask = hasRootMask ? inStream.readUint16() : 0;
+      if (!mask || (hasRootMask && !rootMask))
         return false;
-      std::vector< u8 > packed(size - sizeof(u16));
+      std::vector< u8 > packed(size - headerSize);
       if (inStream.readUBytesToBuf(packed.data(), packed.size()) != packed.size())
         return false;
       try {
-        newTex->UnpackMipLevels(mask, packed);
+        newTex->UnpackMipLevels(mask, packed, rootMask);
       } catch (const std::runtime_error&) {
         return false;
       }
@@ -172,12 +176,13 @@ bool ChirpBinaryTextures::Import(SectionReader& inStream) {
 }
 
 bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
-  const bool sparse = std::ranges::any_of(
-      m_textures, [](const auto& entry) { return entry.second->GetGeneratedMipMask() != 0; });
-  if (sparse && m_versionMajor != 0)
-    return false;
-  if (sparse && m_versionMinor < 2)
-    m_versionMinor = 2;
+  for (const auto& [name, texture] : m_textures) {
+    if (texture->GetGeneratedMipMask()) {
+      if (m_versionMajor != 0)
+        return false;
+      m_versionMinor = std::max< u16 >(m_versionMinor, 2);
+    }
+  }
   // Write section header.
   outStream.writeFourCC("CTEX");
   outStream.writeUint16(m_versionMajor);
@@ -211,7 +216,7 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
     curEntry.m_magFilter = tex->GetMagFilter();
     curEntry.m_anisotropy = tex->GetAnisotropy();
 
-    curEntry.m_imageFlags = tex->GetGeneratedMipMask() ? 1 : 0;
+    curEntry.m_imageFlags = tex->GetRootMipMask() ? 3 : (tex->GetGeneratedMipMask() ? 1 : 0);
 
     curEntry.m_lodBiasClamp = tex->GetBiasClamp();
     curEntry.m_edgeLod = tex->GetEdgeLod();
@@ -230,6 +235,8 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
       try {
         const auto packed = tex->PackMipLevels();
         imageWriter.writeUint16(tex->GetGeneratedMipMask());
+        if (tex->GetRootMipMask())
+          imageWriter.writeUint16(tex->GetRootMipMask());
         imageWriter.writeUBytes(packed.data(), packed.size());
       } catch (const std::runtime_error&) {
         return false;
