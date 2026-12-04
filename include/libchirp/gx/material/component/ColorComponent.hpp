@@ -56,8 +56,8 @@ public:
   TevSwapSel* GetTevTexSwapSel(u32 stageIdx);
 
 private:
-  std::array< TevColors, kMaxTevColorsCount > m_tevStageColors;
-  std::array< TevKonstSels, kMaxTevKonstSelsCount > m_tevStageKonstSels;
-  std::array< TevSwapTables, kMaxTevSwapTablesCount > m_tevStageSwapTables;
+  std::array< TevColors, kMaxTevColorsCount > m_tevStageColors{};
+  std::array< TevKonstSels, kMaxTevKonstSelsCount > m_tevStageKonstSels{};
+  std::array< TevSwapTables, kMaxTevSwapTablesCount > m_tevStageSwapTables{};
 };
 } // namespace chirp::gx::material

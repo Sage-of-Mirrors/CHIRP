@@ -39,6 +39,8 @@ public:
   TexCoordGen* GetTexCoordGen(u32 index);
   TexCoordMatrix* GetTexCoordMatrix(u32 index);
 
+  // Append a numbered CMAT slot even when another slot uses the same texture.
+  u32 AppendTexture(const std::string& name);
   u32 AddTexture(const std::string& name);
   bool RemoveTexture(u32 index);
 

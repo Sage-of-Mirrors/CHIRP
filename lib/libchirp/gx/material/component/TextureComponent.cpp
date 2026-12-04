@@ -24,6 +24,10 @@ u32 TextureComponent::AddTexture(const std::string& name) {
     return itr - m_textures.begin();
   }
 
+  return AppendTexture(name);
+}
+
+u32 TextureComponent::AppendTexture(const std::string& name) {
   u32 newIdx = static_cast< u32 >(m_textures.size());
   m_textures.push_back(name);
 

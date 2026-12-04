@@ -63,14 +63,14 @@ public:
   ZMode& GetZMode() { return m_zMode; }
 
 private:
-  bool m_colorWritesEnabled;
-  bool m_alphaWritesEnabled;
-  bool m_ditheringEnabled;
-  gx::CullMode m_cullMode;
+  bool m_colorWritesEnabled{};
+  bool m_alphaWritesEnabled{};
+  bool m_ditheringEnabled{};
+  gx::CullMode m_cullMode{};
 
-  AlphaCompare m_alphaCompare;
-  BlendMode m_blendMode;
-  Fog m_fog;
-  ZMode m_zMode;
+  AlphaCompare m_alphaCompare{};
+  BlendMode m_blendMode{};
+  Fog m_fog{};
+  ZMode m_zMode{};
 };
 } // namespace chirp::gx::material

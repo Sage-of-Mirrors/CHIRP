@@ -4,7 +4,36 @@
 
 #include <athena/VectorWriter.hpp>
 
+#include <limits>
+#include <map>
+
 namespace {
+using Writer = athena::io::VectorWriter;
+
+template < typename T >
+void WriteByte(Writer& stream, T value) {
+  stream.writeUByte(static_cast< u8 >(value));
+}
+
+void WriteColor(Writer& stream, const chirp::math::ChirpColor& color) {
+  stream.writeUByte(color.R());
+  stream.writeUByte(color.G());
+  stream.writeUByte(color.B());
+  stream.writeUByte(color.A());
+}
+
+void WriteMatrix(Writer& stream, const chirp::math::ChirpMatrix3x4& matrix) {
+  for (u32 row = 0; row < 3; ++row) {
+    for (float component : matrix[row]) {
+      stream.writeFloat(component);
+    }
+  }
+}
+
+bool FitsStringRecord(const std::string& name) {
+  return name.size() < std::numeric_limits< u16 >::max() && name.find('\0') == std::string::npos;
+}
+
 struct MaterialBinaryEntry {
   /*0x00*/ u16 m_nameSize{0};
   /*0x02*/ u16 m_tevStageCount{0};
@@ -78,42 +107,53 @@ bool ChirpBinaryMaterials::Import(SectionReader& inStream) {
     // Read in the color component.
     SeekToChunk(inStream, static_cast< u8 >(ChunkId::ColorComponents),
                 matData.m_firstColorCompEntryOffset);
-    ReadColorCompEntries(inStream, newMaterial->GetColorComponent(), matData.m_tevStageCount);
+    if (!ReadColorCompEntries(inStream, newMaterial->GetColorComponent(),
+                              matData.m_tevStageCount)) {
+      return false;
+    }
 
     // Read in the texture component.
     SeekToChunk(inStream, static_cast< u8 >(ChunkId::TextureComponents),
                 matData.m_textureComponentOffset);
-    ReadTextureComponent(inStream, newMaterial->GetTextureComponent());
+    if (!ReadTextureComponent(inStream, newMaterial->GetTextureComponent())) {
+      return false;
+    }
 
     // Read in the lighting component.
     SeekToChunk(inStream, static_cast< u8 >(ChunkId::LightingComponents),
                 matData.m_firstLightingCompEntryOffset);
-    ReadLightingCompEntries(inStream, newMaterial->GetLightingComponent(),
-                            matData.m_lightChannelCount);
+    if (!ReadLightingCompEntries(inStream, newMaterial->GetLightingComponent(),
+                                 matData.m_lightChannelCount)) {
+      return false;
+    }
 
     // Read in indirect texturing component.
     SeekToChunk(inStream, static_cast< u8 >(ChunkId::IndirectTexComponents),
                 matData.m_firstIndirectTexCompEntryOffset);
-    ReadIndirectTexCompEntries(inStream, newMaterial->GetIndirectTexComponent(),
-                               matData.m_indTexStageCount);
+    if (!ReadIndirectTexCompEntries(inStream, newMaterial->GetIndirectTexComponent(),
+                                    matData.m_indTexStageCount)) {
+      return false;
+    }
 
     // Read in pixel engine component.
     SeekToChunk(inStream, static_cast< u8 >(ChunkId::PixelEngineComponents),
                 matData.m_pixelEngineComponentOffset);
-    ReadPixelEngineComponent(inStream, newMaterial->GetPixelEngineComponent());
+    if (!ReadPixelEngineComponent(inStream, newMaterial->GetPixelEngineComponent())) {
+      return false;
+    }
 
     // Seek back to the start of the next material entry.
     inStream.seek(nextMatPos, athena::SeekOrigin::Begin);
   }
 
-  return true;
+  return !inStream.hasError();
 }
 
 bool ChirpBinaryMaterials::Export(SectionWriter& outStream) {
   ChunkWriterArray chunkWriters;
 
   // Write section header.
-  outStream.writeFourCC("CJNT");
+  outStream.writeFourCC("CMAT");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -129,46 +169,48 @@ bool ChirpBinaryMaterials::Export(SectionWriter& outStream) {
 
   outStream.writeAlign16();
 
-  for (const auto& [name, mat] : m_materials) {
+  // Stable record order also makes the component and string offsets reproducible.
+  std::map< std::string, gx::material::Material* > materials;
+  for (const auto& [name, material] : m_materials) {
+    if (!material || !FitsStringRecord(name) || material->GetTevStageCount() == 0) {
+      return false;
+    }
+    materials.emplace(name, material.get());
+  }
+
+  const auto startComponent = [&](ChunkId chunk) -> Writer& {
+    auto& writer = *chunkWriters[static_cast< u32 >(chunk)];
+    outStream.writeUint32(static_cast< u32 >(writer.position()));
+    return writer;
+  };
+  for (const auto& [name, mat] : materials) {
+    const auto stages = mat->GetTevStageCount();
     outStream.writeUint16(static_cast< u16 >(name.size() + 1));
-    outStream.writeUint16(static_cast< u16 >(mat->GetCombinerComponent().GetTevStageCount()));
+    outStream.writeUint16(static_cast< u16 >(stages));
     outStream.writeUint16(static_cast< u16 >(mat->GetLightingComponent().GetChannelCount()));
     outStream.writeUint16(
         static_cast< u16 >(mat->GetIndirectTexComponent().GetIndirectTexStageCount()));
 
-    // Write name.
-    outStream.writeUint32(
-        static_cast< u32 >(chunkWriters[static_cast< u32 >(ChunkId::StringTable)]->position()));
-    chunkWriters[static_cast< u32 >(ChunkId::StringTable)]->writeString(name);
-
-    // Write combiner.
-    outStream.writeUint32(static_cast< u32 >(
-        chunkWriters[static_cast< u32 >(ChunkId::CombinerComponents)]->position()));
-    WriteCombinerCompEntries(*chunkWriters[static_cast< u32 >(ChunkId::CombinerComponents)].get(),
-                             mat->GetCombinerComponent());
-    // Write colors.
-    outStream.writeUint32(
-        static_cast< u32 >(chunkWriters[static_cast< u32 >(ChunkId::ColorComponents)]->position()));
-    WriteColorCompEntries(*chunkWriters[static_cast< u32 >(ChunkId::ColorComponents)].get(),
-                          mat->GetColorComponent());
-    // Write textures.
-    outStream.writeUint32(static_cast< u32 >(
-        chunkWriters[static_cast< u32 >(ChunkId::TextureComponents)]->position()));
-    WriteTextureComponent(chunkWriters, mat->GetTextureComponent());
-    // Write lighting.
-    outStream.writeUint32(static_cast< u32 >(
-        chunkWriters[static_cast< u32 >(ChunkId::LightingComponents)]->position()));
-    WriteLightingCompEntries(*chunkWriters[static_cast< u32 >(ChunkId::LightingComponents)].get(),
-                             mat->GetLightingComponent());
-    // Write indirect texturing.
-    outStream.writeUint32(static_cast< u32 >(
-        chunkWriters[static_cast< u32 >(ChunkId::IndirectTexComponents)]->position()));
-    WriteIndirectTexCompEntries(
-        *chunkWriters[static_cast< u32 >(ChunkId::IndirectTexComponents)].get(),
-        mat->GetIndirectTexComponent());
-    // Write pixel engine.
-    outStream.writeUint32(static_cast< u32 >(
-        chunkWriters[static_cast< u32 >(ChunkId::PixelEngineComponents)]->position()));
+    startComponent(ChunkId::StringTable).writeString(name);
+    if (!WriteCombinerCompEntries(startComponent(ChunkId::CombinerComponents),
+                                  mat->GetCombinerComponent())) {
+      return false;
+    }
+    WriteColorCompEntries(startComponent(ChunkId::ColorComponents), mat->GetColorComponent(),
+                          stages);
+    startComponent(ChunkId::TextureComponents);
+    if (!WriteTextureComponent(chunkWriters, mat->GetTextureComponent())) {
+      return false;
+    }
+    if (!WriteLightingCompEntries(startComponent(ChunkId::LightingComponents),
+                                  mat->GetLightingComponent())) {
+      return false;
+    }
+    if (!WriteIndirectTexCompEntries(startComponent(ChunkId::IndirectTexComponents),
+                                     mat->GetIndirectTexComponent())) {
+      return false;
+    }
+    startComponent(ChunkId::PixelEngineComponents);
     WritePixelEngineComponent(chunkWriters, mat->GetPixelEngineComponent());
   }
 
@@ -177,13 +219,15 @@ bool ChirpBinaryMaterials::Export(SectionWriter& outStream) {
     outStream.writeOffset(kBaseChunkOffsetPos + sizeof(u32) * i);
 
     auto& chunkWriter = chunkWriters[i];
-    outStream.writeUBytes(chunkWriter->data().data(), chunkWriter->length());
+    if (chunkWriter->length()) {
+      outStream.writeUBytes(chunkWriter->data().data(), chunkWriter->length());
+    }
   }
 
   outStream.writeAlign16();
   outStream.writeSectionSize();
 
-  return true;
+  return !outStream.hasError();
 }
 
 gx::material::Material* ChirpBinaryMaterials::GetMaterial(const std::string& name) const {
@@ -325,6 +369,10 @@ bool ChirpBinaryMaterials::ReadTextureComponent(SectionReader& inStream,
   u16 texMtxCount = inStream.readUint16();
   inStream.seekAlign4();
 
+  if (texGenCount > texComp.kMaxTexGenCount || texMtxCount > texComp.kMaxTexMatricesCount) {
+    return false;
+  }
+
   u32 firstTexNameOffset = inStream.readUint32();
   u32 firstTexGenOffset = inStream.readUint32();
   u32 firstTexMtxOffset = inStream.readUint32();
@@ -338,7 +386,7 @@ bool ChirpBinaryMaterials::ReadTextureComponent(SectionReader& inStream,
 
     auto nextNamePos =
         SeekToChunk(inStream, static_cast< u8 >(ChunkId::StringTable), texNameOffset);
-    texComp.AddTexture(inStream.readString(texNameSize));
+    texComp.AppendTexture(inStream.readString(texNameSize));
 
     inStream.seek(nextNamePos, athena::SeekOrigin::Begin);
   }
@@ -374,14 +422,12 @@ bool ChirpBinaryMaterials::ReadTextureComponent(SectionReader& inStream,
 bool ChirpBinaryMaterials::ReadLightingCompEntries(SectionReader& inStream,
                                                    gx::material::LightingComponent& lightingComp,
                                                    u32 lightChannelCount) {
-  if (lightChannelCount == 0 || lightChannelCount >= gx::material::kMaxLightChannelCount) {
-    return false;
-  }
-
   for (u32 i = 0; i < lightChannelCount; i++) {
-    gx::material::LightChannel& lightChannel =
-        *lightingComp.AddChannel(static_cast< gx::ChannelId >(inStream.readUByte()));
-
+    auto* channel = lightingComp.AddChannel(static_cast< gx::ChannelId >(inStream.readUByte()));
+    if (!channel) {
+      return false;
+    }
+    auto& lightChannel = *channel;
     lightChannel.m_ambientColorSrc = static_cast< gx::ColorSrc >(inStream.readUByte());
     lightChannel.m_materialColorSrc = static_cast< gx::ColorSrc >(inStream.readUByte());
     lightChannel.m_lightMask = static_cast< u32 >(inStream.readUByte());
@@ -407,10 +453,6 @@ bool ChirpBinaryMaterials::ReadLightingCompEntries(SectionReader& inStream,
 
 bool ChirpBinaryMaterials::ReadIndirectTexCompEntries(
     SectionReader& inStream, gx::material::IndirectTexComponent& indTexComp, u32 indTexStageCount) {
-  if (indTexStageCount == 0 || indTexStageCount >= gx::material::kMaxTevStageCount) {
-    return false;
-  }
-
   for (u32 i = 0; i < indTexStageCount; i++) {
     const u32 directIndex = inStream.readUByte();
     const u32 indirectIndex = inStream.readUByte();
@@ -533,6 +575,10 @@ bool ChirpBinaryMaterials::WriteCombinerCompEntries(athena::io::VectorWriter& ou
     outStream.writeBool(tevStage->m_alphaCombiner.m_alphaClamp);
     outStream.writeUByte(static_cast< u8 >(tevStage->m_alphaCombiner.m_alphaOutReg));
 
+    // CMAT stores the texture map in one byte. The GX disable flag is bit 8.
+    if (static_cast< u16 >(tevStage->m_tevOrder.m_texMapId) > std::numeric_limits< u8 >::max()) {
+      return false;
+    }
     // Write tev order.
     outStream.writeUByte(static_cast< u8 >(tevStage->m_tevOrder.m_texCoordId));
     outStream.writeUByte(static_cast< u8 >(tevStage->m_tevOrder.m_texMapId));
@@ -540,64 +586,186 @@ bool ChirpBinaryMaterials::WriteCombinerCompEntries(athena::io::VectorWriter& ou
 
     outStream.writeZeroTo(ROUND_UP_4(outStream.position()));
   }
-
   return true;
 }
 
-bool ChirpBinaryMaterials::WriteColorCompEntries(athena::io::VectorWriter& outStream,
-                                                 gx::material::ColorComponent& colorComp) {
-
-  return true;
-}
-
-bool ChirpBinaryMaterials::WriteTextureComponent(ChunkWriterArray& writerArray,
-                                                 gx::material::TextureComponent& texComp) {
-  return true;
-}
-
-bool ChirpBinaryMaterials::WriteLightingCompEntries(athena::io::VectorWriter& outStream,
-                                                    gx::material::LightingComponent& lightingComp) {
-  for (u32 i = 0; i < lightingComp.GetChannelCount(); i++) {
-    auto* channel = lightingComp.GetLightChannel(static_cast< gx::ChannelId >(i));
-
-    // Write channel info.
-    outStream.writeUByte(static_cast< u8 >(channel->m_channelId));
-    outStream.writeUByte(static_cast< u8 >(channel->m_ambientColorSrc));
-    outStream.writeUByte(static_cast< u8 >(channel->m_materialColorSrc));
-    outStream.writeUByte(static_cast< u8 >(channel->m_lightMask));
-    outStream.writeUByte(static_cast< u8 >(channel->m_diffuseFunc));
-    outStream.writeUByte(static_cast< u8 >(channel->m_attenuationFunc));
-
-    outStream.writeZeroTo(ROUND_UP_4(outStream.position()));
-
-    // Write ambient colors.
-    for (u32 j = 0; j < gx::material::kMaxLightChannelCount; j++) {
-      outStream.writeUByte(channel->m_ambientColors[j].R());
-      outStream.writeUByte(channel->m_ambientColors[j].G());
-      outStream.writeUByte(channel->m_ambientColors[j].B());
-      outStream.writeUByte(channel->m_ambientColors[j].A());
+void ChirpBinaryMaterials::WriteColorCompEntries(athena::io::VectorWriter& outStream,
+                                                 gx::material::ColorComponent& colorComp,
+                                                 u32 stageCount) {
+  for (u32 stage = 0; stage < stageCount; ++stage) {
+    WriteByte(outStream, *colorComp.GetTevKonstColorSel(stage));
+    WriteByte(outStream, *colorComp.GetTevKonstAlphaSel(stage));
+    WriteByte(outStream, *colorComp.GetTevKonstSwapSel(stage));
+    WriteByte(outStream, *colorComp.GetTevTexSwapSel(stage));
+    for (u32 i = 0; i < static_cast< u32 >(gx::TevRegId::Max); ++i) {
+      const auto& color = *colorComp.GetTevRegColor(stage, static_cast< gx::TevRegId >(i));
+      outStream.writeInt16(color.R());
+      outStream.writeInt16(color.G());
+      outStream.writeInt16(color.B());
+      outStream.writeInt16(color.A());
     }
-
-    // Write material colors.
-    for (u32 j = 0; j < gx::material::kMaxLightChannelCount; j++) {
-      outStream.writeUByte(channel->m_materialColors[j].R());
-      outStream.writeUByte(channel->m_materialColors[j].G());
-      outStream.writeUByte(channel->m_materialColors[j].B());
-      outStream.writeUByte(channel->m_materialColors[j].A());
+    for (u32 i = 0; i < static_cast< u32 >(gx::TevKColorId::Max); ++i) {
+      WriteColor(outStream, *colorComp.GetTevKonstColor(stage, static_cast< gx::TevKColorId >(i)));
+    }
+    for (u32 i = 0; i < static_cast< u32 >(gx::TevSwapSel::SwapSel_Max); ++i) {
+      for (auto channel : *colorComp.GetTevSwapTable(stage, static_cast< gx::TevSwapSel >(i))) {
+        WriteByte(outStream, channel);
+      }
     }
   }
+}
 
+bool ChirpBinaryMaterials::WriteTextureComponent(ChunkWriterArray& writers,
+                                                 gx::material::TextureComponent& textures) {
+  auto& header = *writers[static_cast< u32 >(ChunkId::TextureComponents)];
+  auto& names = *writers[static_cast< u32 >(ChunkId::TextureNames)];
+  auto& generators = *writers[static_cast< u32 >(ChunkId::TexCoordGens)];
+  auto& matrices = *writers[static_cast< u32 >(ChunkId::TexCoordMatrices)];
+  auto& strings = *writers[static_cast< u32 >(ChunkId::StringTable)];
+  if (textures.GetTextureCount() > std::numeric_limits< u16 >::max()) {
+    return false;
+  }
+  header.writeUint16(static_cast< u16 >(textures.GetTextureCount()));
+  header.writeUint16(static_cast< u16 >(textures.GetTexCoordGenCount()));
+  header.writeUint16(static_cast< u16 >(textures.GetTexCoordMatrixCount()));
+  header.writeUint16(0);
+  header.writeUint32(static_cast< u32 >(names.position()));
+  header.writeUint32(static_cast< u32 >(generators.position()));
+  header.writeUint32(static_cast< u32 >(matrices.position()));
+  for (u32 i = 0; i < textures.GetTextureCount(); ++i) {
+    const auto name = textures.GetTexture(i);
+    if (!FitsStringRecord(name)) {
+      return false;
+    }
+    names.writeUint16(static_cast< u16 >(name.size() + 1));
+    names.writeUint16(0);
+    names.writeUint32(static_cast< u32 >(strings.position()));
+    strings.writeString(name);
+  }
+  for (u32 i = 0; i < textures.GetTexCoordGenCount(); ++i) {
+    const auto& [type, source, matrix] = *textures.GetTexCoordGen(i);
+    WriteByte(generators, type);
+    WriteByte(generators, source);
+    WriteByte(generators, matrix);
+    generators.writeUByte(0);
+  }
+  for (u32 i = 0; i < textures.GetTexCoordMatrixCount(); ++i) {
+    const auto& [type, matrix] = *textures.GetTexCoordMatrix(i);
+    WriteByte(matrices, type);
+    matrices.writeZeroTo(ROUND_UP_4(matrices.position()));
+    WriteMatrix(matrices, matrix);
+  }
+  return true;
+}
+
+bool ChirpBinaryMaterials::WriteLightingCompEntries(Writer& stream,
+                                                    gx::material::LightingComponent& lighting) {
+  for (unsigned id = 0; id <= std::numeric_limits< u8 >::max(); ++id) {
+    const auto* channel = lighting.GetLightChannel(static_cast< gx::ChannelId >(id));
+    if (!channel) {
+      continue;
+    }
+    if (channel->m_lightMask > std::numeric_limits< u8 >::max()) {
+      return false;
+    }
+    WriteByte(stream, id);
+    WriteByte(stream, channel->m_ambientColorSrc);
+    WriteByte(stream, channel->m_materialColorSrc);
+    WriteByte(stream, channel->m_lightMask);
+    WriteByte(stream, channel->m_diffuseFunc);
+    WriteByte(stream, channel->m_attenuationFunc);
+    stream.writeUint16(0);
+    for (const auto& color : channel->m_ambientColors) {
+      WriteColor(stream, color);
+    }
+    for (const auto& color : channel->m_materialColors) {
+      WriteColor(stream, color);
+    }
+  }
   return true;
 }
 
 bool ChirpBinaryMaterials::WriteIndirectTexCompEntries(
-    athena::io::VectorWriter& outStream, gx::material::IndirectTexComponent& indTexComp) {
+    Writer& stream, gx::material::IndirectTexComponent& indirect) {
+  for (u32 direct = 0; direct < gx::material::kMaxTevStageCount; ++direct) {
+    for (u32 index = 0; index < static_cast< u32 >(gx::IndTexStageId::IndTexStage_Max); ++index) {
+      auto* stage = indirect.GetIndirectTexStage(direct, index);
+      if (!stage) {
+        continue;
+      }
+      if (static_cast< u16 >(stage->GetIndTexMapId()) > std::numeric_limits< u8 >::max()) {
+        return false;
+      }
+      WriteByte(stream, direct);
+      WriteByte(stream, index);
+      WriteByte(stream, stage->GetIndTexFormat());
+      WriteByte(stream, stage->GetIndTexBiasSel());
+      WriteByte(stream, stage->GetIndTexMtxSel());
+      WriteByte(stream, stage->GetIndTexWrapS());
+      WriteByte(stream, stage->GetIndTexWrapT());
+      WriteByte(stream, stage->GetIndTexAddPrev());
+      WriteByte(stream, stage->GetIndTexLodEnabled());
+      WriteByte(stream, stage->GetIndTexAlphaSel());
+      WriteByte(stream, stage->GetIndTexCoordId());
+      WriteByte(stream, stage->GetIndTexMapId());
+      WriteByte(stream, stage->GetIndTexCoordScaleS());
+      WriteByte(stream, stage->GetIndTexCoordScaleT());
+      stream.writeByte(stage->GetIndTexMtxScaleExponent());
+      stream.writeUByte(0);
+      WriteMatrix(stream, stage->GetIndTexMtx());
+    }
+  }
   return true;
 }
 
-bool ChirpBinaryMaterials::WritePixelEngineComponent(
-    ChunkWriterArray& writerArray, gx::material::PixelEngineComponent& pixelEngineComp) {
-  return true;
+void ChirpBinaryMaterials::WritePixelEngineComponent(ChunkWriterArray& writers,
+                                                     gx::material::PixelEngineComponent& pixel) {
+  auto& header = *writers[static_cast< u32 >(ChunkId::PixelEngineComponents)];
+  header.writeBool(pixel.GetColorWritesEnabled());
+  header.writeBool(pixel.GetAlphaWritesEnabled());
+  header.writeBool(pixel.GetDitheringEnabled());
+  WriteByte(header, pixel.GetCullMode());
+  const auto subrecord = [&](ChunkId chunk) -> Writer& {
+    auto& stream = *writers[static_cast< u32 >(chunk)];
+    header.writeUint32(static_cast< u32 >(stream.position()));
+    return stream;
+  };
+
+  auto& alphaStream = subrecord(ChunkId::AlphaCompares);
+  const auto& alpha = pixel.GetAlphaCompare();
+  WriteByte(alphaStream, alpha.m_compareA);
+  WriteByte(alphaStream, alpha.m_refA);
+  WriteByte(alphaStream, alpha.m_operation);
+  WriteByte(alphaStream, alpha.m_compareB);
+  WriteByte(alphaStream, alpha.m_refB);
+
+  auto& blendStream = subrecord(ChunkId::BlendModes);
+  const auto& blend = pixel.GetBlendMode();
+  WriteByte(blendStream, blend.m_blendType);
+  WriteByte(blendStream, blend.m_srcFactor);
+  WriteByte(blendStream, blend.m_dstFactor);
+  WriteByte(blendStream, blend.m_operation);
+
+  auto& fogStream = subrecord(ChunkId::Fog);
+  const auto& fog = pixel.GetFog();
+  WriteByte(fogStream, fog.m_type);
+  fogStream.writeBool(fog.m_rangeAdjustEnabled);
+  fogStream.writeUint16(fog.m_rangeAdjustCenter);
+  fogStream.writeFloat(fog.m_startZ);
+  fogStream.writeFloat(fog.m_endZ);
+  fogStream.writeFloat(fog.m_nearZ);
+  fogStream.writeFloat(fog.m_farZ);
+  WriteColor(fogStream, fog.m_color);
+  for (auto value : fog.m_rangeAdjustValues) {
+    fogStream.writeUint16(value);
+  }
+
+  auto& depthStream = subrecord(ChunkId::ZModes);
+  const auto& depth = pixel.GetZMode();
+  depthStream.writeBool(depth.m_enabled);
+  WriteByte(depthStream, depth.m_compareFunc);
+  depthStream.writeBool(depth.m_allowUpdates);
+  depthStream.writeBool(depth.m_zCompLoc);
 }
 
 s64 ChirpBinaryMaterials::SeekToChunk(SectionReader& sectionReader, u8 chunkId, u32 dataOffset) {
