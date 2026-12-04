@@ -95,7 +95,7 @@ bool ChirpBinaryGeo::Import(SectionReader& inStream) {
 
 bool ChirpBinaryGeo::Export(SectionWriter& outStream) {
   // Write section header.
-  outStream.writeUint32(FourCC("CGEO").toUint32());
+  outStream.writeFourCC("CGEO");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -107,13 +107,13 @@ bool ChirpBinaryGeo::Export(SectionWriter& outStream) {
   outStream.writeAlign16();
 
   athena::io::VectorWriter attributesWriter;
-  attributesWriter.setEndian(athena::Endian::Little);
+  attributesWriter.setEndian(outStream.endian());
   athena::io::VectorWriter primitivesWriter;
-  primitivesWriter.setEndian(athena::Endian::Little);
+  primitivesWriter.setEndian(outStream.endian());
   athena::io::VectorWriter meshNamesWriter;
-  meshNamesWriter.setEndian(athena::Endian::Little);
+  meshNamesWriter.setEndian(outStream.endian());
   athena::io::VectorWriter materialNamesWriter;
-  materialNamesWriter.setEndian(athena::Endian::Little);
+  materialNamesWriter.setEndian(outStream.endian());
 
   for (const auto& m : m_meshes) {
     std::string meshName = m->GetName();
@@ -146,8 +146,15 @@ bool ChirpBinaryGeo::Export(SectionWriter& outStream) {
 
       for (auto& tri : prim) {
         for (auto& vert : tri) {
-          for (auto& attr : vert) {
-            primitivesWriter.writeUint16(attr.second);
+          for (u8 index = 0; index < static_cast< u8 >(gx::VtxAttribute::VtxAttributeMax);
+               ++index) {
+            const auto attr = static_cast< gx::VtxAttribute >(index);
+            if (!m->IsVertexAttributeEnabled(attr))
+              continue;
+            const auto found = vert.find(attr);
+            if (found == vert.end())
+              return false;
+            primitivesWriter.writeUint16(found->second);
           }
         }
       }

@@ -4,6 +4,8 @@
 #include "libchirp/gx/GXEnum.hpp"
 #include "libchirp/math/ChirpColor.hpp"
 
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace chirp::gx {
@@ -58,6 +60,28 @@ public:
   bool GetBiasClamp() const { return m_biasClamp; }
   bool GetEdgeLod() const { return m_edgeLod; }
 
+  // Import DDS or TGA pixels into tiled GX memory. Packed words are big-endian.
+  // CMPR exports BC1 DDS unless a visible texel uses colored transparency. In
+  // that case the entire mip chain is stored as straight-alpha RGBA8 DDS.
+  // For indexed formats a nonzero paletteCount requires that many TGA color-map entries.
+  void ImportImage(const std::filesystem::path& path, u16 paletteCount = 0);
+  void ExportImage(const std::filesystem::path& path) const;
+
+  enum class MipSource { Previous, Root };
+  using MipImagePaths = std::vector< std::optional< std::filesystem::path > >;
+  // Empty paths generate from the preceding level or, for bits set in rootMask, from level zero.
+  void ImportMipImages(const MipImagePaths& paths, u16 paletteCount = 0, u16 rootMask = 0);
+  ChirpTexture GetMipImage(unsigned level) const;
+  size_t GetMipByteSize(unsigned level) const;
+  u16 GetGeneratedMipMask() const { return m_generatedMipMask; }
+  u16 GetRootMipMask() const { return m_rootMipMask; }
+  u16 FindRegenerableMipLevels(MipSource source = MipSource::Previous) const;
+  void SetGeneratedMipMask(u16 mask, u16 rootMask = 0);
+  ChirpImageData PackMipLevels() const;
+  void UnpackMipLevels(u16 generatedMask, std::span< const u8 > stored, u16 rootMask = 0);
+
+  const ChirpPaletteData& GetPaletteData() const { return m_palette; }
+  const ChirpImageData& GetImageData() const { return m_data; }
   ChirpPaletteData& GetPaletteData() { return m_palette; }
   ChirpImageData& GetImageData() { return m_data; }
 
@@ -92,6 +116,10 @@ private:
   bool m_biasClamp;
   bool m_edgeLod;
 
+  ChirpTexture MakeMipImage(unsigned level) const;
+  u16 m_generatedMipMask = 0;
+  u16 m_rootMipMask = 0;
+  void ValidateGeneratedMips(u16 mask, u16 rootMask) const;
   ChirpPaletteData m_palette;
   ChirpImageData m_data;
 };

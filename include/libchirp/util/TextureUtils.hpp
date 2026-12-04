@@ -4,6 +4,8 @@
 #include "libchirp/gx/GXEnum.hpp"
 #include "libchirp/math/ChirpColor.hpp"
 
+#include <vector>
+
 namespace athena::io {
 class IStreamReader;
 class IStreamWriter;

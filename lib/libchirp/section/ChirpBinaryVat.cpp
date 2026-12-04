@@ -36,10 +36,7 @@ bool ChirpBinaryVat::Import(SectionReader& inStream) {
 
     s64 returnPos = SeekToChunk(inStream, static_cast< u8 >(ChunkId::Attributes), attrOffset);
 
-    // TODO: Make endianness toggleable via ChirpBinaryImportOptions?
-    inStream.setEndian(athena::Endian::Big);
     ReadVertexAttributeData(inStream, attrCount, newAttribute);
-    inStream.setEndian(athena::Endian::Little);
 
     inStream.seek(returnPos, athena::SeekOrigin::Begin);
   }
@@ -49,7 +46,7 @@ bool ChirpBinaryVat::Import(SectionReader& inStream) {
 
 bool ChirpBinaryVat::Export(SectionWriter& outStream) {
   // Write section header.
-  outStream.writeUint32(FourCC("CVAT").toUint32());
+  outStream.writeFourCC("CVAT");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -58,6 +55,7 @@ bool ChirpBinaryVat::Export(SectionWriter& outStream) {
   outStream.writeAlign16();
 
   athena::io::VectorWriter attributeWriter;
+  attributeWriter.setEndian(outStream.endian());
 
   // Write vertex attributes.
   for (const auto& v : m_attributes) {

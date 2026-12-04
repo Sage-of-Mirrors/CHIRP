@@ -1,8 +1,10 @@
+#include <bit>
+
 #include "libchirp/section/ChirpBinaryUserdata.hpp"
 
 #include <athena/VectorWriter.hpp>
 
-#include <functional>
+#include <algorithm>
 
 namespace {
 struct KeyValueInfo {
@@ -29,7 +31,7 @@ struct KeyValueWriteVisitor {
   }
   void operator()(double val) {
     m_sectionWriter.writeUint32(static_cast< u32 >(m_doublesWriter.position()));
-    m_doublesWriter.writeDouble(val);
+    m_doublesWriter.writeUint64(std::bit_cast< u64 >(val));
   }
   void operator()(const std::string& val) {
     m_sectionWriter.writeUint32(static_cast< u32 >(m_stringsWriter.position()));
@@ -86,8 +88,9 @@ bool ChirpBinaryUserdata::Import(SectionReader& inStream) {
 }
 
 bool ChirpBinaryUserdata::Export(SectionWriter& outStream) {
+  const auto sectionStart = outStream.position();
   // Write section header.
-  outStream.writeUint32(FourCC("CUSR").toUint32());
+  outStream.writeFourCC("CUSR");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -104,49 +107,44 @@ bool ChirpBinaryUserdata::Export(SectionWriter& outStream) {
 
   athena::io::VectorWriter boolsWriter;
   athena::io::VectorWriter s64sWriter;
-  s64sWriter.setEndian(athena::Endian::Little);
+  s64sWriter.setEndian(outStream.endian());
   athena::io::VectorWriter doublesWriter;
-  doublesWriter.setEndian(athena::Endian::Little);
+  doublesWriter.setEndian(outStream.endian());
   athena::io::VectorWriter stringsWriter;
-  stringsWriter.setEndian(athena::Endian::Little);
+  stringsWriter.setEndian(outStream.endian());
 
   KeyValueWriteVisitor writeVisitor{outStream, boolsWriter, s64sWriter, doublesWriter,
                                     stringsWriter};
 
-  // I wouldn't normally make this a lambda, but we need access to all of the value writers...
-  // so a lambda is just the most convenient solution I guess.
-  std::function< void(ChirpKeyValue&) > writeKeyValueFunc = [&](ChirpKeyValue& keyValue) {
-    std::string key = keyValue.GetKey();
-    ChirpKeyValueType valueType = keyValue.GetType();
-
-    // Write KeyValue entry.
-    outStream.writeUint16(static_cast< u16 >(key.size() + 1));
-    outStream.writeUint16(keyValue.GetSize());
-    outStream.writeUByte(static_cast< u8 >(valueType));
-    outStream.writeAlign4();
-    outStream.writeUint32(static_cast< u32 >(stringsWriter.position()));
-
-    stringsWriter.writeString(key);
-
-    // Use visitation to write the last u32 (offset to whatever value the KeyValue is holding).
-    std::visit(writeVisitor, keyValue.GetVariant());
-
-    // Recurse into this KeyValue's tuple if needed.
-    if (valueType == ChirpKeyValueType::Tuple) {
-      SharedChirpKeyValueTuple tuplePtr = keyValue.Get< SharedChirpKeyValueTuple >().value();
-      if (!tuplePtr) {
-        throw std::invalid_argument(
-            "Encountered KeyValue tuple with invalid value while exporting ChirpBinaryUserData.");
-      }
-
-      for (auto& keyValue : *tuplePtr) {
-        writeKeyValueFunc(keyValue.second);
-      }
+  // Members of a tuple occupy consecutive entries. Write each group first so
+  // a nested group cannot interrupt its parent's entries.
+  using Group = std::pair< SharedChirpKeyValueTuple, u64 >;
+  std::vector< Group > groups{{rootTuple, 0}};
+  for (size_t i = 0; i < groups.size(); ++i) {
+    auto [tuple, offsetField] = groups[i];
+    if (offsetField) {
+      const u32 offset = static_cast< u32 >(outStream.position() - sectionStart - 0x30);
+      outStream.seek(offsetField, athena::SeekOrigin::Begin);
+      outStream.writeUint32(offset);
+      outStream.seek(0, athena::SeekOrigin::End);
     }
-  };
-
-  for (auto& keyValue : *rootTuple) {
-    writeKeyValueFunc(keyValue.second);
+    std::vector< std::string > keys;
+    for (const auto& entry : *tuple)
+      keys.push_back(entry.first);
+    std::sort(keys.begin(), keys.end());
+    for (const auto& key : keys) {
+      auto& value = tuple->at(key);
+      outStream.writeUint16(static_cast< u16 >(key.size() + 1));
+      outStream.writeUint16(value.GetSize());
+      outStream.writeUByte(static_cast< u8 >(value.GetType()));
+      outStream.writeAlign4();
+      outStream.writeUint32(static_cast< u32 >(stringsWriter.position()));
+      stringsWriter.writeString(key);
+      if (value.IsTuple())
+        groups.emplace_back(value.Get< SharedChirpKeyValueTuple >().value(),
+                            outStream.position() - sectionStart);
+      std::visit(writeVisitor, value.GetVariant());
+    }
   }
 
   // Write bools table.

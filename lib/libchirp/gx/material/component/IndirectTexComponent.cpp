@@ -49,7 +49,7 @@ IndirectTexStage* IndirectTexComponent::AddIndirectTexStage(u32 dirStageIndex, u
   }
 
   auto& indStages = m_indTexStages[dirStageIndex];
-  if (static_cast< size_t >(indTexIndex) < indStages.size() ||
+  if (static_cast< size_t >(indTexIndex) != indStages.size() ||
       indStages.size() >= static_cast< size_t >(gx::IndTexStageId::IndTexStage_Max)) {
     return nullptr;
   }

@@ -113,7 +113,7 @@ bool ChirpBinaryMaterials::Export(SectionWriter& outStream) {
   ChunkWriterArray chunkWriters;
 
   // Write section header.
-  outStream.writeUint32(FourCC("CJNT").toUint32());
+  outStream.writeFourCC("CJNT");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -124,7 +124,7 @@ bool ChirpBinaryMaterials::Export(SectionWriter& outStream) {
     outStream.writeUint32(0);
 
     chunkWriters[i] = std::make_unique< athena::io::VectorWriter >();
-    chunkWriters[i]->setEndian(athena::Endian::Little);
+    chunkWriters[i]->setEndian(outStream.endian());
   }
 
   outStream.writeAlign16();
@@ -412,8 +412,10 @@ bool ChirpBinaryMaterials::ReadIndirectTexCompEntries(
   }
 
   for (u32 i = 0; i < indTexStageCount; i++) {
-    gx::material::IndirectTexStage* newIndStage = indTexComp.AddIndirectTexStage(
-        static_cast< u32 >(inStream.readUByte()), static_cast< u32 >(inStream.readUByte()));
+    const u32 directIndex = inStream.readUByte();
+    const u32 indirectIndex = inStream.readUByte();
+    gx::material::IndirectTexStage* newIndStage =
+        indTexComp.AddIndirectTexStage(directIndex, indirectIndex);
 
     if (!newIndStage) {
       return false;

@@ -29,6 +29,10 @@ bool ChirpBinaryJoints::Import(SectionReader& inStream) {
 
     ChirpJoint* newJoint = CreateJoint(name, parentIndex);
 
+    if (!newJoint)
+      return false;
+    newJoint->SetFlags(flags);
+
     if (childCount) {
       SeekToChunk(inStream, static_cast< u8 >(ChunkId::ChildIndices), firstChildIndexOffset);
       for (u32 c = 0; c < childCount; c++) {
@@ -57,7 +61,7 @@ bool ChirpBinaryJoints::Import(SectionReader& inStream) {
 }
 bool ChirpBinaryJoints::Export(SectionWriter& outStream) {
   // Write section header.
-  outStream.writeUint32(FourCC("CJNT").toUint32());
+  outStream.writeFourCC("CJNT");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -67,9 +71,9 @@ bool ChirpBinaryJoints::Export(SectionWriter& outStream) {
   outStream.writeAlign16();
 
   athena::io::VectorWriter childIndicesWriter;
-  childIndicesWriter.setEndian(athena::Endian::Little);
+  childIndicesWriter.setEndian(outStream.endian());
   athena::io::VectorWriter jointNamesWriter;
-  jointNamesWriter.setEndian(athena::Endian::Little);
+  jointNamesWriter.setEndian(outStream.endian());
 
   for (const auto& j : m_joints) {
     std::string name = j->GetName();
@@ -79,7 +83,7 @@ bool ChirpBinaryJoints::Export(SectionWriter& outStream) {
     outStream.writeUint16(static_cast< u16 >(name.size() + 1)); // Add 1 for the null-terminator.
     outStream.writeUint16(j->GetParentIndex());
     outStream.writeUint16(static_cast< u16 >(childIndices.size()));
-    outStream.writeUint16(0);
+    outStream.writeUint16(j->GetFlags());
 
     outStream.writeUint32(static_cast< u32 >(jointNamesWriter.position()));
     jointNamesWriter.writeString(name);

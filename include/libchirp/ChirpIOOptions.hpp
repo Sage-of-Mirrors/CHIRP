@@ -2,16 +2,27 @@
 
 #include "libchirp/ChirpCommon.hpp"
 #include "libchirp/ChirpKeyValue.hpp"
+#include <athena/Global.hpp>
 
 namespace chirp::binary {
 class ChirpBinaryIOOptions {
 public:
   ChirpBinaryIOOptions() {}
 
+  athena::Endian GetEndianness(athena::Endian fallback) const {
+    return Find< athena::Endian >("gx_endianness").value_or(fallback);
+  }
+  void SetEndianness(athena::Endian order) { Set("gx_endianness", order); }
+
   template < typename T >
-  T Get(const std::string& key) {
+  std::optional< T > Find(const std::string& key) const {
     auto itr = m_options.find(key);
-    return itr != m_options.end() ? itr->second.Get< T >() : T{};
+    return itr != m_options.end() ? itr->second.Get< T >() : std::nullopt;
+  }
+
+  template < typename T >
+  T Get(const std::string& key) const {
+    return Find< T >(key).value_or(T{});
   }
 
   template < typename T >

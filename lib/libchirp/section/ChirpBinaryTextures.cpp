@@ -1,6 +1,8 @@
 #include "libchirp/section/ChirpBinaryTextures.hpp"
 
+#include <algorithm>
 #include <athena/VectorWriter.hpp>
+#include <utility>
 
 namespace {
 struct TextureEntry {
@@ -21,8 +23,9 @@ struct TextureEntry {
   /*0x0F*/ chirp::gx::TexFilter m_magFilter;
   /*0x10*/ chirp::gx::Anisotropy m_anisotropy;
 
-  // u8 padding for alignment.
-  /*0x11*/ u8 m_padding0;
+  // Bit 0 prefixes image data with a generated-level mask (0.2).
+  // Bit 1 adds a second mask selecting level zero as the source.
+  /*0x11*/ u8 m_imageFlags;
 
   // LOD values.
   /*0x12*/ bool m_lodBiasClamp;
@@ -54,7 +57,7 @@ void ReadTextureEntry(athena::io::IStreamReader& inStream, TextureEntry& outEntr
   outEntry.m_magFilter = static_cast< chirp::gx::TexFilter >(inStream.readUByte());
   outEntry.m_anisotropy = static_cast< chirp::gx::Anisotropy >(inStream.readUByte());
 
-  outEntry.m_padding0 = inStream.readUByte();
+  outEntry.m_imageFlags = inStream.readUByte();
 
   outEntry.m_lodBiasClamp = inStream.readBool();
   outEntry.m_edgeLod = inStream.readBool();
@@ -84,7 +87,7 @@ void WriteTextureEntry(athena::io::IStreamWriter& outStream, const TextureEntry&
   outStream.writeUByte(static_cast< u8 >(entry.m_magFilter));
   outStream.writeUByte(static_cast< u8 >(entry.m_anisotropy));
 
-  outStream.writeUByte(0);
+  outStream.writeUByte(entry.m_imageFlags);
 
   outStream.writeBool(entry.m_lodBiasClamp);
   outStream.writeBool(entry.m_edgeLod);
@@ -131,13 +134,35 @@ bool ChirpBinaryTextures::Import(SectionReader& inStream) {
 
     SeekToChunk(inStream, static_cast< u8 >(ChunkId::ImageData), curEntry.m_imageDataOffset);
 
-    auto& imgData = newTex->GetImageData();
-    imgData.resize(curEntry.m_imageDataSize);
-    inStream.readUBytesToBuf(imgData.data(), curEntry.m_imageDataSize);
+    if (!newTex || curEntry.m_imageDataSize > m_size)
+      return false;
+    auto size = curEntry.m_imageDataSize;
+    if (m_versionMajor == 0 && m_versionMinor >= 2 && curEntry.m_imageFlags != 0) {
+      const bool hasRootMask = curEntry.m_imageFlags == 3;
+      const size_t headerSize = hasRootMask ? 2 * sizeof(u16) : sizeof(u16);
+      if ((!hasRootMask && curEntry.m_imageFlags != 1) || size < headerSize)
+        return false;
+      const u16 mask = inStream.readUint16();
+      const u16 rootMask = hasRootMask ? inStream.readUint16() : 0;
+      if (!mask || (hasRootMask && !rootMask))
+        return false;
+      std::vector< u8 > packed(size - headerSize);
+      if (inStream.readUBytesToBuf(packed.data(), packed.size()) != packed.size())
+        return false;
+      try {
+        newTex->UnpackMipLevels(mask, packed, rootMask);
+      } catch (const std::runtime_error&) {
+        return false;
+      }
+    } else {
+      auto& data = newTex->GetImageData();
+      data.resize(size);
+      if (inStream.readUBytesToBuf(data.data(), size) != size)
+        return false;
+    }
 
-    // TODO: Retool everything here so that palettes are just chunks of memory like image data is.
     if (curEntry.m_paletteDataSize) {
-      SeekToChunk(inStream, static_cast< u8 >(ChunkId::PaletteData), m_paletteDataOffset);
+      SeekToChunk(inStream, static_cast< u8 >(ChunkId::PaletteData), curEntry.m_paletteDataOffset);
 
       auto& paletteData = newTex->GetPaletteData();
       paletteData.resize(curEntry.m_paletteDataSize);
@@ -151,8 +176,15 @@ bool ChirpBinaryTextures::Import(SectionReader& inStream) {
 }
 
 bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
+  for (const auto& [name, texture] : m_textures) {
+    if (texture->GetGeneratedMipMask()) {
+      if (m_versionMajor != 0)
+        return false;
+      m_versionMinor = std::max< u16 >(m_versionMinor, 2);
+    }
+  }
   // Write section header.
-  outStream.writeUint32(FourCC("CTEX").toUint32());
+  outStream.writeFourCC("CTEX");
   outStream.writeUint16(m_versionMajor);
   outStream.writeUint16(m_versionMinor);
   outStream.writeUint32(0); // Placeholder for section size.
@@ -163,11 +195,11 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
   outStream.writeAlign16();
 
   athena::io::VectorWriter imageWriter;
-  imageWriter.setEndian(athena::Endian::Little);
+  imageWriter.setEndian(outStream.endian());
   athena::io::VectorWriter paletteWriter;
-  paletteWriter.setEndian(athena::Endian::Little);
+  paletteWriter.setEndian(outStream.endian());
   athena::io::VectorWriter nameWriter;
-  nameWriter.setEndian(athena::Endian::Little);
+  nameWriter.setEndian(outStream.endian());
 
   for (auto& [name, tex] : m_textures) {
     TextureEntry curEntry;
@@ -175,7 +207,6 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
     curEntry.m_width = tex->GetWidth();
     curEntry.m_height = tex->GetHeight();
     curEntry.m_mipCount = tex->GetMipCount();
-    curEntry.m_paletteColorCount = 0;
 
     curEntry.m_imageFormat = tex->GetFormat();
     curEntry.m_paletteFormat = tex->GetPaletteFormat();
@@ -185,7 +216,7 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
     curEntry.m_magFilter = tex->GetMagFilter();
     curEntry.m_anisotropy = tex->GetAnisotropy();
 
-    curEntry.m_padding0 = 0;
+    curEntry.m_imageFlags = tex->GetRootMipMask() ? 3 : (tex->GetGeneratedMipMask() ? 1 : 0);
 
     curEntry.m_lodBiasClamp = tex->GetBiasClamp();
     curEntry.m_edgeLod = tex->GetEdgeLod();
@@ -196,12 +227,30 @@ bool ChirpBinaryTextures::Export(SectionWriter& outStream) {
     curEntry.m_nameOffset = static_cast< u32 >(nameWriter.position());
     nameWriter.writeString(name);
 
-    auto& imageData = tex->GetImageData();
-    curEntry.m_imageDataSize = static_cast< u32 >(imageData.size());
-    curEntry.m_imageDataOffset = static_cast< u32 >(imageWriter.position());
-    imageWriter.writeUBytes(imageData.data(), imageData.size());
+    const auto start = imageWriter.position();
+    if (!std::in_range< u32 >(start))
+      return false;
+    curEntry.m_imageDataOffset = static_cast< u32 >(start);
+    if (curEntry.m_imageFlags) {
+      try {
+        const auto packed = tex->PackMipLevels();
+        imageWriter.writeUint16(tex->GetGeneratedMipMask());
+        if (tex->GetRootMipMask())
+          imageWriter.writeUint16(tex->GetRootMipMask());
+        imageWriter.writeUBytes(packed.data(), packed.size());
+      } catch (const std::runtime_error&) {
+        return false;
+      }
+    } else {
+      const auto& data = tex->GetImageData();
+      imageWriter.writeUBytes(data.data(), data.size());
+    }
+    if (!std::in_range< u32 >(imageWriter.position()))
+      return false;
+    curEntry.m_imageDataSize = static_cast< u32 >(imageWriter.position() - start);
 
     auto& paletteData = tex->GetPaletteData();
+    curEntry.m_paletteColorCount = static_cast< u16 >(paletteData.size() / sizeof(u16));
     if (!paletteData.empty()) {
       curEntry.m_paletteDataSize = static_cast< u32 >(paletteData.size());
       curEntry.m_paletteDataOffset = static_cast< u32 >(paletteWriter.position());
