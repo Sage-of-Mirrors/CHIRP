@@ -1,3 +1,4 @@
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -5,7 +6,7 @@ from tempfile import NamedTemporaryFile
 
 import bpy
 
-from . import _chirp
+from . import _chirp, gx_nodes
 from .renderer import MaterialRenderer, TextureStage
 
 ATTRIBUTES = (["PositionMatrixIndex"] + [f"Tex{i}MatrixIndex" for i in range(8)]
@@ -98,21 +99,24 @@ class ModelMaterials:
     def material(self, name):
         samples = []
         if name in self.materials:
-            _, stages, textures, generators, *_ = self.materials[name]
+            _, stages, textures, generators, matrices, *_ = self.materials[name]
             for stage in stages:
                 coord, slot, _ = stage[2]
                 coord, slot = gx_slot(coord, "TexCoord_"), gx_slot(slot, "TexMap_")
                 if coord == 255 or slot == 255:
+                    samples.append(None)
                     continue
-                source = generators[coord][1]
-                if isinstance(source, int):
-                    channel = source - 4
-                elif source.startswith("Tex_"):
-                    channel = int(source[4:])
+                kind, source, matrix_id = generators[coord]
+                source = gx_nodes.spelling("TexGenSrc", source)
+                kind = gx_nodes.enum("TexGenType", kind)
+                if kind not in (0, 1):
+                    raise ValueError(f"{name}: unsupported GX texgen type {kind}")
+                if source.startswith("Tex_"):
+                    channel = "TexCoord" + source[4:]
+                elif source in ("Normal", "Position"):
+                    channel = source
                 else:
-                    continue
-                if not 0 <= channel < 8:
-                    continue
+                    raise ValueError(f"{name}: unsupported GX texgen source {source}")
                 texture = textures[slot]
                 if texture not in self.textures:
                     raise ValueError(f"{name}: missing texture {texture}")
@@ -125,10 +129,24 @@ class ModelMaterials:
                     if min(image.size) == 0:
                         bpy.data.images.remove(image)
                         raise ValueError(f"Could not decode {path}")
+                    image.colorspace_settings.name = "Non-Color"
+                    image.alpha_mode = "CHANNEL_PACKED"
                     image.pack()
                     self.images[path] = image
                 definition = self.textures[texture]
-                samples.append(TextureStage(self.images[path], f"TexCoord{channel}", definition[7], definition[8], definition[10]))
+                transform = None
+                matrix_id = gx_nodes.enum("TexMtx", matrix_id)
+                if matrix_id != 60 or channel in ("Position", "Normal"):
+                    matrix = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+                    if matrix_id != 60:
+                        matrix_type, matrix = matrices[(matrix_id - 30) // 3]
+                        if gx_nodes.enum("TexMtxType", matrix_type) == 1:
+                            matrix = (*matrix[:8], 0, 0, 0, 1)
+                    transform = partial(gx_nodes.matrix_coordinates, channel=channel,
+                                        matrix=matrix, project=kind == 0)
+                samples.append(TextureStage(self.images[path], channel, definition[7], definition[8],
+                                            definition[10], transform))
+            return MaterialRenderer().gx_material(name, self.materials[name], samples)
         return MaterialRenderer().material(name, samples)
 
 
@@ -208,6 +226,12 @@ def import_object(collection, name, ordinals, geometry, arrays, bindings_source,
             for loop, index in zip(layer.data, indices):
                 if index:
                     loop.uv = blender_uv(arrays[a][index - 1])
+        if a in ("Color0", "Color1"):
+            layer = mesh.color_attributes.new(name=a, type="FLOAT_COLOR", domain="CORNER")
+            for loop, index in zip(layer.data, indices):
+                if index:
+                    rgba = arrays[a][index-1]
+                    loop.color = tuple(v/255 for v in rgba) + (1,) * (4-len(rgba))
         if a == "Normal" and arrays[a] and len(arrays[a][0]) == 3:
             for face in mesh.polygons:
                 face.use_smooth = bool(indices[face.loop_start])

@@ -2,7 +2,8 @@ import bpy
 from bpy.props import IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
-from . import model
+from . import gx_nodes, model
+from .gx_material import ExportGXMaterial, GXPixelOutput
 from .renderer import MaterialRenderer, TextureStage
 
 
@@ -105,9 +106,14 @@ def import_menu(self, context):
 
 def export_menu(self, context):
     self.layout.operator(ExportModel.bl_idname, text="CHIRM Model (.chirm)")
+    self.layout.operator(ExportGXMaterial.bl_idname, text="CHIRM GX Material (.chirm)")
 
 
 def register():
+    bpy.utils.register_class(GXPixelOutput)
+    bpy.utils.register_class(gx_nodes.GXTevStage)
+    bpy.types.NODE_MT_add.append(gx_nodes.draw_add)
+    bpy.utils.register_class(ExportGXMaterial)
     bpy.utils.register_class(ImportModel)
     bpy.utils.register_class(ExportModel)
     bpy.utils.register_class(SelectMaterialSet)
@@ -123,3 +129,7 @@ def unregister():
     bpy.utils.unregister_class(SelectMaterialSet)
     bpy.utils.unregister_class(ExportModel)
     bpy.utils.unregister_class(ImportModel)
+    bpy.utils.unregister_class(ExportGXMaterial)
+    bpy.types.NODE_MT_add.remove(gx_nodes.draw_add)
+    bpy.utils.unregister_class(gx_nodes.GXTevStage)
+    bpy.utils.unregister_class(GXPixelOutput)

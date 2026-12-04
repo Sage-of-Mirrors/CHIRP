@@ -18,7 +18,19 @@ class TextureStage:
 class MaterialRenderer:
     """Build Blender shader nodes from an ordered list of CHIRM texture stages."""
 
+    def gx_material(self, name, row, stages):
+        from .gx_material import build
+        return build(self, name, row, stages)
+
+    def raster(self, tree, channel, lights):
+        from .gx_material import raster
+        return raster(tree, channel, lights)
+
     def coordinates(self, tree, stage):
+        if stage.channel in ("Normal", "Position"):
+            geom = tree.nodes.new("ShaderNodeNewGeometry")
+            socket = geom.outputs[stage.channel]
+            return stage.transform(tree, socket) if stage.transform else socket
         uv = tree.nodes.new("ShaderNodeUVMap")
         uv.uv_map = stage.channel
         vector = uv.outputs["UV"]
