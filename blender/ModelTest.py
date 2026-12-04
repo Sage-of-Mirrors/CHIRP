@@ -28,6 +28,11 @@ with TemporaryDirectory() as folder:
     assert len(imported.objects) == 1
     assert len(imported.objects[0].data.polygons) == 12
     obj = imported.objects[0]
+    assert bpy.context.active_object == obj and bpy.context.selected_objects == [obj]
+    assert bpy.ops.object.mode_set(mode="EDIT") == {"FINISHED"}
+    assert bpy.ops.mesh.select_all(action="SELECT") == {"FINISHED"}
+    assert bpy.ops.object.mode_set(mode="OBJECT") == {"FINISHED"}
+    assert all(v.select for v in obj.data.vertices)
     obj.data.uv_layers[0].data[0].uv = (.875, .25)
     assert bpy.ops.export_scene.chirm(filepath=str(path)) == {"FINISHED"}
     updated = chirp_io.model.parse_model(path.read_text())["sections"]["meshes"]["rows"]

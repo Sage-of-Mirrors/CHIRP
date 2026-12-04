@@ -92,26 +92,71 @@ class GXPixelOutput(bpy.types.ShaderNodeCustomGroup):
                         ["Blend", "One", "Zero", "Clear"]])
 
 
+def scene_lighting(tree, material, ambient):
+    name = ".CHIRP GX Accumulated Diffuse"
+    group = bpy.data.node_groups.get(name)
+    if group is None:
+        group = bpy.data.node_groups.new(name, "ShaderNodeTree")
+        for label in ("Material RGB", "Ambient RGB"):
+            group.interface.new_socket(name=label, in_out="INPUT", socket_type="NodeSocketVector")
+        group.interface.new_socket(name="Raster RGB", in_out="OUTPUT", socket_type="NodeSocketVector")
+        inputs = group.nodes.new("NodeGroupInput").outputs
+        diffuse = group.nodes.new("ShaderNodeBsdfDiffuse")
+        diffuse.inputs["Color"].default_value = (1, 1, 1, 1)
+        light = group.nodes.new("ShaderNodeShaderToRGB")
+        put(group, light.inputs["Shader"], diffuse.outputs[0])
+        irradiance = xyz(group, light.outputs["Color"])
+        ambient_rgb = xyz(group, inputs["Ambient RGB"])
+        material_rgb = xyz(group, inputs["Material RGB"])
+        result = []
+        for direct, world, tint in zip(irradiance, ambient_rgb, material_rgb):
+            factor = calc(group, "MINIMUM", calc(group, "ADD", direct, world), 1)
+            # An opaque diffuse closure has alpha one in EEVEE, even in darkness.
+            # Cycles drops the unsupported link and uses the destination default.
+            factor = calc(group, "MULTIPLY_ADD", light.outputs["Alpha"],
+                          calc(group, "SUBTRACT", factor, 1), 1)
+            factor.node.inputs[0].default_value = 0.0
+            result.append(calc(group, "MULTIPLY", tint, factor))
+        put(group, group.nodes.new("NodeGroupOutput").inputs["Raster RGB"], vector(group, result))
+        layout_nodes(group)
+
+    node = tree.nodes.new("ShaderNodeGroup")
+    node.node_tree = group
+    node.label = "GX Raster Lighting"
+    put(tree, node.inputs["Material RGB"], material)
+    put(tree, node.inputs["Ambient RGB"], ambient)
+    return node.outputs["Raster RGB"]
+
+
 def raster(tree, channel, lights):
     idx = enum("ChannelId", channel)
     if idx >= 6:
         return (0, 0)
     rgba = [1, 1]
+    vertex = None
+
+    def source(selector, colors):
+        nonlocal vertex
+        if enum("ColorSrc", selector) == 1:
+            if vertex is None:
+                vertex = tree.nodes.new("ShaderNodeVertexColor")
+                vertex.layer_name = f"Color{idx % 2}"
+            return vertex.outputs["Color"], vertex.outputs["Alpha"]
+        c = colors[idx % 2]
+        return tuple(v / 255 for v in c[:3]), c[3] / 255
+
     for row in lights:
         chan = enum("ChannelId", row[0])
         if chan % 2 != idx % 2:
             continue
-        if enum("ColorSrc", row[2]) == 1:
-            n = tree.nodes.new("ShaderNodeVertexColor")
-            n.layer_name = f"Color{idx % 2}"
-            pair = (n.outputs["Color"], n.outputs["Alpha"])
-        else:
-            c = row[7][idx % 2]
-            pair = (tuple(v/255 for v in c[:3]), c[3]/255)
+        rgb, alpha = source(row[2], row[7])
         if chan in (0, 1, 4, 5):
-            rgba[0] = pair[0]
+            if row[3]:
+                ambient, _ = source(row[1], row[6])
+                rgb = scene_lighting(tree, rgb, ambient)
+            rgba[0] = rgb
         if chan in (2, 3, 4, 5):
-            rgba[1] = pair[1]
+            rgba[1] = alpha
     return rgba
 
 
@@ -126,6 +171,7 @@ def build(renderer, name, row, samples):
         tree = mat.node_tree
         tree.nodes.clear()
         prev = None
+        rasters = {}
         for i, (stage, sample) in enumerate(zip(row[1], samples)):
             node = tree.nodes.new(GXTevStage.bl_idname)
             node.configure(stage)
@@ -140,7 +186,10 @@ def build(renderer, name, row, samples):
             if sample:
                 tex = renderer.sample(tree, sample)
                 texture = (tex, tex.node.outputs["Alpha"])
-            ras = renderer.raster(tree, stage[2][2], row[5])
+            channel = stage[2][2]
+            if channel not in rasters:
+                rasters[channel] = renderer.raster(tree, channel, row[5])
+            ras = rasters[channel]
             for label, pair in (("Texture", texture), ("Raster", ras)):
                 put(tree, node.inputs[label+" RGB"], pair[0])
                 put(tree, node.inputs[label+" A"], pair[1])

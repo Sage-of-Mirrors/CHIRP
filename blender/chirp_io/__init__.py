@@ -29,6 +29,12 @@ class ImportModel(bpy.types.Operator, ImportHelper):
         try:
             collection = model.import_model(self.filepath, self.project_root)
             context.view_layer.active_layer_collection = context.view_layer.layer_collection.children[collection.name]
+            if context.mode == "OBJECT" and collection.objects:
+                for obj in context.selected_objects:
+                    obj.select_set(False)
+                for obj in collection.objects:
+                    obj.select_set(True)
+                context.view_layer.objects.active = collection.objects[0]
             return {"FINISHED"}
         except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
             self.report({"ERROR"}, str(error))

@@ -70,4 +70,56 @@ with TemporaryDirectory() as temp:
     render(0)
     stage.color_b = "Zero"
     render(128)
+
+# Read back channel lighting before TEV. Use two colored suns to distinguish
+# accumulated scene lighting from a single lamp or a constant raster color.
+light_mat = bpy.data.materials.new("Scene Lighting Probe")
+light_mat.use_nodes = True
+plane.data.materials[0] = light_mat
+tree = light_mat.node_tree
+tree.nodes.clear()
+channels = [["ColorAlpha_0", "Register", "Register", 255, "Clamp", "Spot",
+             [[0, 0, 0, 255]] * 2, [[255, 255, 255, 128]] * 2]]
+rgb, alpha = gx_material.raster(tree, "ColorAlpha_0", channels)
+assert abs(alpha - 128 / 255) < 1e-6
+emission = tree.nodes.new("ShaderNodeEmission")
+tree.links.new(rgb, emission.inputs[0])
+tree.links.new(emission.outputs[0], tree.nodes.new("ShaderNodeOutputMaterial").inputs[0])
+scene.world = None
+for name, color in (("Red", (1, 0, 0)), ("Green", (0, 1, 0))):
+    lamp = bpy.data.lights.new(name, "SUN")
+    lamp.color = color
+    lamp.energy = 1
+    scene.collection.objects.link(bpy.data.objects.new(name, lamp))
+
+with TemporaryDirectory() as tmp:
+    def probe():
+        scene.render.filepath = str(Path(tmp) / "lit.exr")
+        bpy.ops.render.render(write_still=True)
+        image = bpy.data.images.load(scene.render.filepath, check_existing=False)
+        pixel = tuple(image.pixels[:3])
+        bpy.data.images.remove(image)
+        return pixel
+
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
+    scene.eevee.taa_render_samples = 1
+    r, g, b = probe()
+    assert .25 < r < .4 and .25 < g < .4 and b < .001, (r, g, b)
+    saved = str(Path(tmp) / "scene-lights.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=saved)
+    bpy.ops.wm.open_mainfile(filepath=saved)
+    scene = bpy.context.scene
+    tree = bpy.data.materials["Scene Lighting Probe"].node_tree
+    bpy.data.lights["Red"].energy = 0
+    r, g, b = probe()
+    assert r < .001 and g > .25 and b < .001, (r, g, b)
+    bpy.data.lights["Green"].energy = 0
+    assert max(probe()) < .001
+    scene.render.engine = "CYCLES"
+    fallback = probe()
+    assert min(fallback) > .99, fallback
+
+channels[0][3] = 0
+rgb, alpha = gx_material.raster(tree, "ColorAlpha_0", channels)
+assert rgb == (1, 1, 1) and alpha == 128 / 255
 chirp_io.unregister()
