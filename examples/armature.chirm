@@ -1,0 +1,48 @@
+chirp_armature
+
+@chirp
+{
+    version = (0, 1)
+}
+
+%joints%
+count 2
+
+# Name, parent, children, flags, local position, xyzw rotation, scale.
+# Parent 65535 marks the root. (1) contains one child and () is empty.
+%{
+    "Root", 65535, (1), 0,
+    (0, 0, 0), (0, 0, 0, 1), (1, 1, 1)
+}%
+
+%{
+    "Tip", 0, (), 0,
+    (0, 1, 0), (0, 0, 0, 1), (1, 1, 1)
+}%
+
+%skin%
+count 1
+
+# The first list has one binding per vertex. Each binding contains a list of
+# (joint index, weight) pairs. The middle vertex blends both joints equally.
+# The second list holds the inverse bind matrices in joint order. Each matrix
+# has twelve scalars, printed in three rows. Tip undoes the joint's +Y offset.
+%{
+    (
+        (((0, 1.0))),
+        (((0, 0.5), (1, 0.5))),
+        (((1, 1.0)))
+    ),
+    (
+        (
+            1, 0, 0,  0,
+            0, 1, 0,  0,
+            0, 0, 1,  0
+        ),
+        (
+            1, 0, 0,  0,
+            0, 1, 0, -1,
+            0, 0, 1,  0
+        )
+    )
+}%

@@ -1,0 +1,37 @@
+{
+  "document": "chirp_armature",
+  "sections": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.sections"
+    },
+    {
+      "file": "types/Armature.json",
+      "jsonPath": "$.sections"
+    }
+  ],
+  "records": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.records"
+    },
+    {
+      "file": "types/Armature.json",
+      "jsonPath": "$.records"
+    }
+  ],
+  "enums": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.enums"
+    },
+    {
+      "file": "types/Armature.json",
+      "jsonPath": "$.enums"
+    }
+  ],
+  "maxSkinBindings": {
+    "file": "types/Armature.json",
+    "jsonPath": "$.maxSkinBindings"
+  }
+}
