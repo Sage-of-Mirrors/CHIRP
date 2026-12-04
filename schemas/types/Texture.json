@@ -29,7 +29,7 @@
       "minLod": "f32",
       "maxLod": "f32",
       "lodBias": "f32",
-      "file": "path"
+      "file": "path|(path|null)[]"
     }
   },
   "enums": {

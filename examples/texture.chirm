@@ -7,7 +7,7 @@ chirp_texture
 }
 
 %textures%
-version = (0, 1)
+version = (0, 2)
 count 1
 
 # Each %{ ... }% row describes one texture. The lines below group its fields:
@@ -19,9 +19,11 @@ count 1
 #   source image ($/ is relative to the project root)
 %{
     "Checker",
-    8, 8, 2, 1,
+    8, 8, 2, 4,
     C4, RGB565,
     Repeat, Repeat, Near, Near, Aniso_1,
     false, false, 0.0, 0.0, 0.0,
-    "$/textures/Checker.tga"
+    # One entry per level, starting with the base. null regenerates from the
+    # preceding level. The 2x2 image is authored and feeds the final 1x1 mip.
+    ("$/textures/Checker.tga", null, "$/textures/Checker_2.tga", null)
 }%
