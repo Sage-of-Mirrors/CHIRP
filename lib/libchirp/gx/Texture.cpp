@@ -1,4 +1,5 @@
 #include "libchirp/gx/Texture.hpp"
+#include "Cmpr.hpp"
 #include "ImageHeaders.hpp"
 #include "libchirp/ChirpTemporaryFolder.hpp"
 #include <algorithm>
@@ -375,6 +376,97 @@ Bytes BC1(const ChirpTexture& tex, std::span< const u8 > data, bool toGX) {
   Check(in.data.empty(), "extra bytes following BC1 mip chain");
   return out;
 }
+size_t Bc1LevelSize(unsigned width, unsigned height) {
+  return size_t((width + 3) / 4) * ((height + 3) / 4) * 8;
+}
+
+Bytes ReadDds(const ChirpTexture& texture, Input in) {
+  const auto file = in.ReadHeader< detail::DdsFileHeader >();
+  const auto& header = file.header;
+  const auto& format = header.pixelFormat;
+  Check(file.magic == "DDS " && header.size == sizeof(header) &&
+            header.height == texture.GetHeight() && header.width == texture.GetWidth() &&
+            std::max< u32 >(1, header.mipMapCount) == texture.GetMipCount() &&
+            format.size == sizeof(format) && !header.caps2,
+        "expected a 2D DDS matching CTEX");
+  if (format.flags & detail::DdsFourCC) {
+    Check(format.fourCC == "DXT1", "expected BC1/DXT1 DDS");
+    return BC1(texture, in.data, true);
+  }
+
+  const bool bgra = format.redMask == 0x00ff0000 && format.blueMask == 0x000000ff;
+  Check(format.flags == detail::DdsRgba && format.rgbBitCount == 32 &&
+            format.greenMask == 0x0000ff00 && format.alphaMask == 0xff000000 &&
+            (bgra || (format.redMask == 0x000000ff && format.blueMask == 0x00ff0000)) &&
+            (!(header.flags & detail::DdsPitch) || header.pitchOrLinearSize == header.width * 4),
+        "expected tightly packed RGBA8 or BGRA8 DDS");
+  Bytes blocks;
+  for (unsigned level = 0; level < texture.GetMipCount(); ++level) {
+    const auto width = Dim(texture.GetWidth(), level);
+    const auto height = Dim(texture.GetHeight(), level);
+    auto pixels = in.Take(size_t(width) * height * 4);
+    Bytes converted;
+    if (bgra) {
+      converted.assign(pixels.begin(), pixels.end());
+      for (size_t i = 0; i < converted.size(); i += 4)
+        std::swap(converted[i], converted[i + 2]);
+      pixels = converted;
+    }
+    auto encoded = detail::EncodeCmprLevel(pixels, width, height);
+    blocks.insert(blocks.end(), encoded.begin(), encoded.end());
+  }
+  Check(in.data.empty(), "extra bytes following DDS mip chain");
+  return BC1(texture, blocks, true);
+}
+
+Bytes WriteDds(const ChirpTexture& texture) {
+  const unsigned width = texture.GetWidth(), height = texture.GetHeight(),
+                 mips = texture.GetMipCount();
+  auto blocks = BC1(texture, texture.GetImageData(), false);
+  Input input{blocks};
+  bool rgba = false;
+  for (unsigned level = 0; level < mips && !rgba; ++level) {
+    const auto w = Dim(width, level), h = Dim(height, level);
+    rgba = detail::HasColoredTransparency(input.Take(Bc1LevelSize(w, h)), w, h);
+  }
+
+  detail::DdsFileHeader file{};
+  auto& header = file.header;
+  header.flags = detail::DdsRequired | (rgba ? detail::DdsPitch : detail::DdsLinearSize);
+  header.height = height;
+  header.width = width;
+  header.mipMapCount = mips;
+  header.caps = detail::DdsTexture;
+  if (mips > 1) {
+    header.flags = header.flags | detail::DdsMipCount;
+    header.caps = header.caps | detail::DdsComplex | detail::DdsMipMap;
+  }
+  if (!rgba) {
+    header.pitchOrLinearSize = static_cast< u32 >(Bc1LevelSize(width, height));
+    header.pixelFormat.flags = detail::DdsFourCC;
+    header.pixelFormat.fourCC = "DXT1";
+    auto output = HeaderBytes(file);
+    output.insert(output.end(), blocks.begin(), blocks.end());
+    return output;
+  }
+
+  header.pitchOrLinearSize = width * 4;
+  auto& format = header.pixelFormat;
+  format.flags = detail::DdsRgba;
+  format.rgbBitCount = 32;
+  format.redMask = 0x000000ff;
+  format.greenMask = 0x0000ff00;
+  format.blueMask = 0x00ff0000;
+  format.alphaMask = 0xff000000;
+  auto output = HeaderBytes(file);
+  input = {blocks};
+  for (unsigned level = 0; level < mips; ++level) {
+    const auto w = Dim(width, level), h = Dim(height, level);
+    auto pixels = detail::DecodeCmprLevel(input.Take(Bc1LevelSize(w, h)), w, h);
+    output.insert(output.end(), pixels.begin(), pixels.end());
+  }
+  return output;
+}
 void Validate(const ChirpTexture& tex, const Path& path) {
   Check(tex.GetWidth() && tex.GetHeight() && tex.GetMipCount() &&
             tex.GetMipCount() <= std::bit_width(std::max(tex.GetWidth(), tex.GetHeight())),
@@ -391,17 +483,8 @@ void ChirpTexture::ImportImage(const Path& path, u16 colors) {
   auto f = GetFormat();
   if (f == TexFmt::CMPR) {
     auto bytes = Read(path);
-    Input in{bytes};
-    const auto file = in.ReadHeader< detail::DdsFileHeader >();
-    const auto& header = file.header;
-    const auto& format = header.pixelFormat;
-    Check(!colors && file.magic == "DDS " && header.size == sizeof(header) &&
-              header.height == GetHeight() && header.width == GetWidth() &&
-              std::max< u32 >(1, header.mipMapCount) == GetMipCount() &&
-              format.size == sizeof(format) && (format.flags & 4) && format.fourCC == "DXT1" &&
-              !header.caps2,
-          "expected a 2D BC1/DXT1 DDS matching CTEX");
-    m_data = BC1(*this, in.data, true);
+    Check(!colors, "unexpected CTEX palette count for CMPR");
+    m_data = ReadDds(*this, Input{bytes});
     m_palette.clear();
     return;
   }
@@ -437,21 +520,7 @@ void ChirpTexture::ExportImage(const Path& path) const {
   Validate(*this, path);
   auto f = GetFormat();
   if (f == TexFmt::CMPR) {
-    auto mips = GetMipCount();
-    detail::DdsFileHeader file{};
-    auto& header = file.header;
-    header.flags = 0x81007 | (mips > 1 ? 0x20000 : 0);
-    header.height = GetHeight();
-    header.width = GetWidth();
-    header.pitchOrLinearSize = ((GetHeight() + 3u) / 4) * ((GetWidth() + 3u) / 4) * 8;
-    header.mipMapCount = mips;
-    header.pixelFormat.flags = 4;
-    header.pixelFormat.fourCC = "DXT1";
-    header.caps = mips > 1 ? 0x401008 : 0x1000;
-    Bytes out = HeaderBytes(file);
-    auto blocks = BC1(*this, GetImageData(), false);
-    out.insert(out.end(), blocks.begin(), blocks.end());
-    Save(path, out);
+    Save(path, WriteDds(*this));
     return;
   }
   std::vector< Color > palette;

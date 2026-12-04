@@ -32,6 +32,16 @@ struct TgaHeader {
 };
 static_assert(sizeof(TgaHeader) == 18);
 
+constexpr u32 DdsFourCC = 0x4;
+constexpr u32 DdsRgba = 0x41;       // DDPF_RGB | DDPF_ALPHAPIXELS
+constexpr u32 DdsRequired = 0x1007; // Caps, height, width and pixel format.
+constexpr u32 DdsPitch = 0x8;
+constexpr u32 DdsMipCount = 0x20000;
+constexpr u32 DdsLinearSize = 0x80000;
+constexpr u32 DdsComplex = 0x8;
+constexpr u32 DdsTexture = 0x1000;
+constexpr u32 DdsMipMap = 0x400000;
+
 struct DdsPixelFormat {
   LittleEndianField< u32 > size = sizeof(DdsPixelFormat);
   LittleEndianField< u32 > flags;

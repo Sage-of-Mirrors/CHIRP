@@ -58,7 +58,9 @@ public:
   bool GetBiasClamp() const { return m_biasClamp; }
   bool GetEdgeLod() const { return m_edgeLod; }
 
-  // Import DDS/BC1 or TGA pixels into tiled GX memory. Packed words are big-endian.
+  // Import DDS or TGA pixels into tiled GX memory. Packed words are big-endian.
+  // CMPR exports BC1 DDS unless a visible texel uses colored transparency. In
+  // that case the entire mip chain is stored as straight-alpha RGBA8 DDS.
   // For indexed formats a nonzero paletteCount requires that many TGA color-map entries.
   void ImportImage(const std::filesystem::path& path, u16 paletteCount = 0);
   void ExportImage(const std::filesystem::path& path) const;

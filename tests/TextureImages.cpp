@@ -3,6 +3,7 @@
 #include "libchirp/gx/Texture.hpp"
 #include "libchirp/libchirp.hpp"
 #include "libchirp/section/ChirpBinaryTextures.hpp"
+#include <algorithm>
 #include <athena/MemoryReader.hpp>
 #include <athena/VectorWriter.hpp>
 #include <fstream>
@@ -113,6 +114,9 @@ void CheckMips(const fs::path& root, TexFmt format) {
   data.resize(dds ? 64 : 320);
   for (size_t i = 0; i < (dds ? 40 : data.size()); i++)
     data[i] = static_cast< u8 >(i);
+  if (dds)
+    for (size_t i = 0; i < 40; i += 8)
+      data[i] |= 0x80; // All five blocks use the opaque four-color mode.
   auto file = root / (dds ? "mips.dds" : "mips.tga");
   texture.ExportImage(file);
   if (dds) {
@@ -120,13 +124,69 @@ void CheckMips(const fs::path& root, TexFmt format) {
     input.seekg(128);
     Bytes block(8);
     input.read(reinterpret_cast< char* >(block.data()), block.size());
-    if (block != Bytes{1, 0, 3, 2, 0x10, 0x50, 0x90, 0xd0})
+    if (block != Bytes{1, 0x80, 3, 2, 0x10, 0x50, 0x90, 0xd0})
       throw std::runtime_error("Incorrect DDS block layout");
   } else if (!fs::is_regular_file(root / "mips_mips/mips_01.tga"))
     throw std::runtime_error("Missing TGA mip");
   decoded.ImportImage(file);
   if (decoded.GetImageData() != data)
     throw std::runtime_error("Mip chain changed during conversion");
+}
+Bytes ReadFile(const fs::path& path) {
+  std::ifstream input(path, std::ios::binary);
+  return {std::istreambuf_iterator< char >(input), {}};
+}
+
+void CheckCmprTransparency(const fs::path& root) {
+  // Only the 3x2 mip has colored transparency. The 6x5 base level uses
+  // opaque red/green interpolation at selectors 2 and 3.
+  ChirpTexture texture("alpha", 6, 5, TexFmt::CMPR, PaletteFmt::RGB565, 2, TexWrapMode::Clamp,
+                       TexWrapMode::Clamp, TexFilter::Linear, TexFilter::Linear,
+                       Anisotropy::Aniso_1, 0.f, 1.f, 0.f, false, false);
+  auto& gx = texture.GetImageData();
+  gx.resize(64);
+  const Bytes opaque{0xf8, 0x00, 0x07, 0xe0, 0xb0, 0, 0, 0};
+  std::ranges::copy(opaque, gx.begin());
+  // Blue and red endpoints. The used pixels contain only their shared RGB midpoint.
+  const Bytes alpha{0x00, 0x1f, 0xf8, 0x00, 0xe8, 0xe8, 0, 0};
+  std::ranges::copy(alpha, gx.begin() + 32);
+  auto path = root / "alpha.dds";
+  texture.ExportImage(path);
+  auto dds = ReadFile(path);
+  if (dds.size() != 128 + (6 * 5 + 3 * 2) * 4)
+    throw std::runtime_error("colored transparency did not select RGBA8 for all mips");
+  const auto checkBytes = [&](size_t offset, const Bytes& expected) {
+    if (!std::equal(expected.begin(), expected.end(), dds.begin() + offset))
+      throw std::runtime_error("RGBA DDS header or GX pixel value differs");
+  };
+  checkBytes(20, {24, 0, 0, 0}); // row pitch
+  checkBytes(80, {0x41, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0});
+  checkBytes(92, {255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255});
+  checkBytes(128, {159, 95, 0, 255, 95, 159, 0, 255});
+  checkBytes(128 + 6 * 5 * 4, {127, 0, 127, 0, 127, 0, 127, 255, 127, 0, 127, 255});
+  auto restored = texture;
+  restored.ImportImage(path);
+  path = root / "alpha-roundtrip.dds";
+  restored.ExportImage(path);
+  if (ReadFile(path) != dds)
+    throw std::runtime_error("uncompressed DDS lost GX colors on import");
+
+  // Selector 3 in the unused right column and bottom rows cannot affect the mip.
+  gx[36] = gx[37] = 0x03;
+  gx[38] = gx[39] = 0xff;
+  path = root / "padding.dds";
+  texture.ExportImage(path);
+  auto compressed = ReadFile(path);
+  if (compressed.size() != 128 + 40 ||
+      std::string_view(reinterpret_cast< const char* >(compressed.data() + 84), 4) != "DXT1")
+    throw std::runtime_error("padding selected uncompressed DDS");
+
+  gx[32] = gx[33] = gx[34] = gx[35] = 0;
+  gx[36] = 0xff;
+  path = root / "transparent-black.dds";
+  texture.ExportImage(path);
+  if (ReadFile(path).size() != compressed.size())
+    throw std::runtime_error("transparent black should remain BC1");
 }
 } // namespace
 
@@ -138,6 +198,7 @@ int main(int argc, char** argv) {
     const auto& root = workspace.GetPath();
     chirp::Init();
     CheckContainerOrder(root);
+    CheckCmprTransparency(root);
     for (auto fmt : {TexFmt::I4, TexFmt::C4, TexFmt::CMPR})
       RoundTrip(root, fmt, 32);
     for (auto fmt : {TexFmt::I8, TexFmt::IA4, TexFmt::C8})
