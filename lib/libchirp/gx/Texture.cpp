@@ -1,13 +1,16 @@
 #include "libchirp/gx/Texture.hpp"
+#include "ImageHeaders.hpp"
 #include "libchirp/ChirpTemporaryFolder.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cctype>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 
 namespace chirp::gx {
 namespace {
@@ -26,22 +29,30 @@ struct Input {
     data = data.subspan(n);
     return result;
   }
+  template < typename T >
+  T ReadHeader() {
+    static_assert(std::is_trivially_copyable_v< T >);
+    auto bytes = Take(sizeof(T));
+    T header;
+    std::memcpy(&header, bytes.data(), bytes.size());
+    return header;
+  }
   u8 Byte() { return Take(1)[0]; }
   u16 Word() {
     auto v = Take(2);
     return v[0] | u16(v[1]) << 8;
   }
 };
-u32 U32(std::span< const u8 > v) {
-  return u32(v[0]) | u32(v[1]) << 8 | u32(v[2]) << 16 | u32(v[3]) << 24;
+template < typename T >
+Bytes HeaderBytes(const T& header) {
+  static_assert(std::is_trivially_copyable_v< T >);
+  Bytes bytes(sizeof(T));
+  std::memcpy(bytes.data(), &header, bytes.size());
+  return bytes;
 }
 void Word(Bytes& out, u16 v) {
   out.push_back(v);
   out.push_back(v >> 8);
-}
-void Dword(Bytes& out, u32 v) {
-  Word(out, v);
-  Word(out, v >> 16);
 }
 Bytes Read(const Path& p) {
   std::ifstream in(p, std::ios::binary | std::ios::ate);
@@ -158,23 +169,22 @@ Color TgaColor(Input& in, u8 bits, bool alpha) {
 }
 Image ReadTga(const Bytes& bytes, u16 width, u16 height) {
   Input in{bytes};
-  auto id = in.Byte(), mapped = in.Byte(), kind = in.Byte();
-  u16 first = in.Word(), count = in.Word();
-  auto entryBits = in.Byte();
-  in.Take(4);
-  Image im{in.Word(), in.Word()};
-  auto bits = in.Byte(), descriptor = in.Byte();
-  Check(im.w == width && im.h == height && !(descriptor & 0xc0),
+  const auto header = in.ReadHeader< detail::TgaHeader >();
+  Image im{header.width, header.height};
+  auto kind = header.imageType;
+  const bool mapped = header.colorMapType == 1;
+  const auto bits = header.pixelDepth;
+  Check(im.w == width && im.h == height && !(header.descriptor & 0xc0),
         "unexpected TGA dimensions or layout");
   bool rle = kind == 9 || kind == 10 || kind == 11;
   if (rle)
     kind -= 8;
-  Check(kind >= 1 && kind <= 3 && mapped == (kind == 1), "unsupported TGA type");
-  in.Take(id);
+  Check(kind >= 1 && kind <= 3 && header.colorMapType == (kind == 1), "unsupported TGA type");
+  in.Take(header.idLength);
   if (mapped) {
-    Check(count && (bits == 8 || bits == 16), "invalid TGA color map");
-    for (u32 n = 0; n < count; n++)
-      im.palette.push_back(TgaColor(in, entryBits, entryBits == 16));
+    Check(header.colorMapLength && (bits == 8 || bits == 16), "invalid TGA color map");
+    for (u32 n = 0; n < header.colorMapLength; n++)
+      im.palette.push_back(TgaColor(in, header.colorMapDepth, header.colorMapDepth == 16));
   } else if (kind == 3)
     Check(bits == 8 || bits == 16, "invalid grayscale TGA");
   size_t n = size_t(width) * height;
@@ -194,18 +204,19 @@ Image ReadTga(const Bytes& bytes, u16 width, u16 height) {
       if (j == 0 || !(packet & 128)) {
         if (mapped) {
           u16 raw = bits == 8 ? in.Byte() : in.Word();
-          Check(raw >= first && raw - first < count, "invalid TGA palette index");
-          index = raw - first;
+          Check(raw >= header.colorMapOrigin && raw - header.colorMapOrigin < header.colorMapLength,
+                "invalid TGA palette index");
+          index = raw - header.colorMapOrigin;
         } else if (kind == 3) {
           auto i = in.Byte();
           c = {i, i, i, u8(bits == 16 ? in.Byte() : 255)};
         } else
-          c = TgaColor(in, bits, descriptor & 15);
+          c = TgaColor(in, bits, header.descriptor & 15);
       }
       size_t x = pos % width, y = pos / width;
-      if (descriptor & 16)
+      if (header.descriptor & 16)
         x = width - 1 - x;
-      if (!(descriptor & 32))
+      if (!(header.descriptor & 32))
         y = height - 1 - y;
       if (mapped)
         im.indices[y * width + x] = index;
@@ -218,16 +229,16 @@ Image ReadTga(const Bytes& bytes, u16 width, u16 height) {
 Bytes WriteTga(const Image& im) {
   bool indexed = !im.palette.empty();
   u8 bits = indexed ? (im.palette.size() > 256 ? 16 : 8) : 32;
-  Bytes out{0, u8(indexed), u8(indexed ? 1 : 2)};
-  Word(out, 0);
-  Word(out, im.palette.size());
-  out.push_back(indexed ? 32 : 0);
-  Word(out, 0);
-  Word(out, 0);
-  Word(out, im.w);
-  Word(out, im.h);
-  out.push_back(bits);
-  out.push_back(indexed ? 32 : 40);
+  detail::TgaHeader header{};
+  header.colorMapType = indexed;
+  header.imageType = indexed ? 1 : 2;
+  header.colorMapLength = static_cast< u16 >(im.palette.size());
+  header.colorMapDepth = indexed ? 32 : 0;
+  header.width = im.w;
+  header.height = im.h;
+  header.pixelDepth = bits;
+  header.descriptor = indexed ? 32 : 40;
+  Bytes out = HeaderBytes(header);
   for (auto [r, g, b, a] : indexed ? im.palette : im.pixels)
     out.insert(out.end(), {b, g, r, a});
   if (indexed)
@@ -381,11 +392,14 @@ void ChirpTexture::ImportImage(const Path& path, u16 colors) {
   if (f == TexFmt::CMPR) {
     auto bytes = Read(path);
     Input in{bytes};
-    auto header = in.Take(128);
-    auto field = [&](size_t i) { return U32(header.subspan(4 * i, 4)); };
-    Check(!colors && field(0) == 0x20534444 && field(1) == 124 && field(3) == GetHeight() &&
-              field(4) == GetWidth() && std::max(1u, field(7)) == GetMipCount() &&
-              field(19) == 32 && (field(20) & 4) && field(21) == 0x31545844 && !field(28),
+    const auto file = in.ReadHeader< detail::DdsFileHeader >();
+    const auto& header = file.header;
+    const auto& format = header.pixelFormat;
+    Check(!colors && file.magic == "DDS " && header.size == sizeof(header) &&
+              header.height == GetHeight() && header.width == GetWidth() &&
+              std::max< u32 >(1, header.mipMapCount) == GetMipCount() &&
+              format.size == sizeof(format) && (format.flags & 4) && format.fourCC == "DXT1" &&
+              !header.caps2,
           "expected a 2D BC1/DXT1 DDS matching CTEX");
     m_data = BC1(*this, in.data, true);
     m_palette.clear();
@@ -424,21 +438,17 @@ void ChirpTexture::ExportImage(const Path& path) const {
   auto f = GetFormat();
   if (f == TexFmt::CMPR) {
     auto mips = GetMipCount();
-    Bytes out;
-    std::array< u32, 32 > header{};
-    header[0] = 0x20534444;
-    header[1] = 124;
-    header[2] = 0x81007 | (mips > 1 ? 0x20000 : 0);
-    header[3] = GetHeight();
-    header[4] = GetWidth();
-    header[5] = ((header[3] + 3) / 4) * ((header[4] + 3) / 4) * 8;
-    header[7] = mips;
-    header[19] = 32;
-    header[20] = 4;
-    header[21] = 0x31545844;
-    header[27] = mips > 1 ? 0x401008 : 0x1000;
-    for (u32 n : header)
-      Dword(out, n);
+    detail::DdsFileHeader file{};
+    auto& header = file.header;
+    header.flags = 0x81007 | (mips > 1 ? 0x20000 : 0);
+    header.height = GetHeight();
+    header.width = GetWidth();
+    header.pitchOrLinearSize = ((GetHeight() + 3u) / 4) * ((GetWidth() + 3u) / 4) * 8;
+    header.mipMapCount = mips;
+    header.pixelFormat.flags = 4;
+    header.pixelFormat.fourCC = "DXT1";
+    header.caps = mips > 1 ? 0x401008 : 0x1000;
+    Bytes out = HeaderBytes(file);
     auto blocks = BC1(*this, GetImageData(), false);
     out.insert(out.end(), blocks.begin(), blocks.end());
     Save(path, out);
