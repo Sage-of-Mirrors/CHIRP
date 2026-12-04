@@ -17,13 +17,13 @@ count 1
 #   wrap S/T, min/mag filters, anisotropy
 #   bias clamp, edge LOD, minimum LOD, maximum LOD, LOD bias
 #   source image ($/ is relative to the project root)
-# One entry per level, starting with the base. null regenerates from the
-# preceding level. The 2x2 image is authored and feeds the final 1x1 mip.
+# The first path supplies level zero. previous samples the preceding level.
+# The 2x2 image is authored. root generates the final 1x1 directly from level zero.
 %{
     "Checker",
     8, 8, 2, 4,
     C4, RGB565,
     Repeat, Repeat, Near, Near, Aniso_1,
     false, false, 0.0, 0.0, 0.0,
-    ("$/textures/Checker.tga", null, "$/textures/Checker_2.tga", null)
+    ("$/textures/Checker.tga", previous, "$/textures/Checker_2.tga", root)
 }%

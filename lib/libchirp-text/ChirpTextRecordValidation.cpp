@@ -40,12 +40,14 @@ bool IntegerIn(const ChirpTextValue& value, s64 low, s64 high) {
 bool Matches(const Format& format, const ChirpTextValue& value, std::string_view type) {
   const auto* tuple = std::get_if< Tuple >(&value.mData);
   const auto* string = std::get_if< std::string >(&value.mData);
-  if (type == "path|(path|null)[]") {
+  if (type == "path|(path|previous|root|null)[]") {
     if (string)
       return Matches(format, value, "path");
     return tuple && !tuple->empty() && Matches(format, tuple->front(), "path") &&
            std::ranges::all_of(*tuple, [&](const auto& level) {
-             return std::holds_alternative< std::nullptr_t >(level.mData) ||
+             const auto* source = std::get_if< std::string >(&level.mData);
+             return (source && (*source == "root" || *source == "previous")) ||
+                    std::holds_alternative< std::nullptr_t >(level.mData) ||
                     Matches(format, level, "path");
            });
   }

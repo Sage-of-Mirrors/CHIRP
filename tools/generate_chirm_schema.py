@@ -63,7 +63,7 @@ def catalog(format_name):
         chunks = re.search(r"enum class ChunkId\s*:\s*u8\s*\{([^}]+)\}", source(header))[1]
         sections[table] = {"fourcc": fourcc, "row": record, "chunks": [s.strip() for s in chunks.split(",")]}
     used = {t if "|" in t else t.split("[")[0] for fields in records.values() for t in fields.values()}
-    primitives = {"u8", "u16", "s8", "s16", "bool", "f32", "string", "path", "path|(path|null)[]", "keyValue"}
+    primitives = {"u8", "u16", "s8", "s16", "bool", "f32", "string", "path", "path|(path|previous|root|null)[]", "keyValue"}
     if unknown := used - records.keys() - enums.keys() - primitives:
         raise ValueError(f"unknown field types: {unknown}")
     result = {"document": "chirp_" + format_name.lower(), "sections": sections, "records": records,
