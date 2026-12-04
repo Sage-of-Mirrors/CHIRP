@@ -19,6 +19,8 @@ with TemporaryDirectory() as folder:
     for poly in cube.data.polygons:
         poly.material_index = poly.index % 2
     assert bpy.ops.export_scene.chirm(filepath=str(path)) == {"FINISHED"}
+    assert "# Surface name, material slot" in path.read_text()
+    path.write_text(path.read_text().replace("%meshes%", "%meshes%\n# Keep the editor's surface note."))
     doc = chirp_io.model.parse_model(path.read_text())
     sections = doc["sections"]
     assert len(sections["meshes"]["rows"]) == 2
@@ -35,6 +37,7 @@ with TemporaryDirectory() as folder:
     assert all(v.select for v in obj.data.vertices)
     obj.data.uv_layers[0].data[0].uv = (.875, .25)
     assert bpy.ops.export_scene.chirm(filepath=str(path)) == {"FINISHED"}
+    assert path.read_text().count("# Keep the editor's surface note.") == 1
     updated = chirp_io.model.parse_model(path.read_text())["sections"]["meshes"]["rows"]
     assert [(r[0], r[1], r[4]) for r in updated] == [(r[0], r[1], r[4]) for r in sections["meshes"]["rows"]]
     # Keep the model and its project in different directories, just as the

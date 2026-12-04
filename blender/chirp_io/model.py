@@ -313,6 +313,17 @@ def import_model(path, root=None, *, report=None):
         raise
 
 
+# Positional rows use a legend at section scope, where the CHIRM grammar accepts comments.
+ROW_GUIDES = {
+    "meshes": "Surface name, material slot, minimum and maximum XYZ bounds, vertex descriptors, primitive batches.",
+    "vertex_attributes": "Attribute semantic, component layout, storage type, fractional bits, ordered vertex values.",
+    "joints": "Joint name, parent index, child indices, flags, local XYZ translation, XYZW rotation, XYZ scale.",
+    "skin": "Vertex bindings (joint index and weight for each influence), then inverse bind matrices in joint order.",
+    "userdata": "Namespace key and its ordered list of named values.",
+    "materials": "Name, TEV stages, texture bindings, coordinate generators, texture matrices, lighting channels, indirect stages, pixel state.",
+}
+
+
 def write_sections(source, doc, updates):
     data = source.encode("utf8")
     spans = []
@@ -320,8 +331,16 @@ def write_sections(source, doc, updates):
         old = doc["sections"].get(name, {})
         first, end = old.get("span", (len(data), len(data)))
         props = old.get("properties", {})
-        body = ["%" + name + "%", *(f"{k} = {encode(v)}" for k, v in props.items()),
-                f"count {len(records)}"]
+        comments = list(old.get("comments", ()))
+        guide = ROW_GUIDES.get(name)
+        if guide and not any(guide in comment for comment in comments):
+            comments.insert(0, " " + guide)
+        if "version" in props and not any(c.lstrip().startswith("version:") for c in comments):
+            comments.append(" version: Major and minor binary section revision.")
+        if not any(c.lstrip().startswith("count:") for c in comments):
+            comments.append(" count: Number of following rows.")
+        body = ["%" + name + "%", *("#" + c for c in comments),
+                *(f"{k} = {encode(v)}" for k, v in props.items()), f"count {len(records)}"]
         for record in records:
             body.append("%{\n    " + ",\n    ".join(encode(v, 4) for v in record) + "\n}%")
         spans.append((first, end, ("\n".join(body) + "\n\n").encode("utf8")))

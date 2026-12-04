@@ -87,6 +87,9 @@ PyObject* Parse(PyObject*, PyObject* arg) {
       Set(record, "rows",
           List(section.mRows, [](const auto& row) { return List(row.mFields, Value); }));
       Set(record, "properties", Properties(section.mProperties));
+      Set(record, "comments", List(section.mComments, [](const auto& comment) {
+            return PyUnicode_FromString(comment.mText.c_str());
+          }));
       Set(record, "span",
           Py_BuildValue("(KK)", offset(section.mSpan.mBegin), offset(section.mSpan.mEnd)));
       if (PyDict_GetItemString(sections.get(), section.mName.c_str()))
