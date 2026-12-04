@@ -238,9 +238,22 @@ def import_object(collection, name, ordinals, geometry, arrays, bindings_source,
             mesh.normals_split_custom_set([arrays[a][i-1] if i else (0, 0, 0) for i in indices])
 
 
-def import_model(path, root=None):
-    path = Path(path).resolve()
-    root = Path(root or path.parent).resolve()
+def project_directory(path, root):
+    if root:
+        root = os.fspath(root)
+        if root.startswith("//") and not bpy.data.filepath:
+            raise ValueError("Save the .blend before using a // project root, or select an absolute project folder")
+        root = (path.parent / Path(bpy.path.abspath(root)).expanduser()).resolve()
+    else:
+        root = path.parent
+    if not root.is_dir():
+        raise ValueError(f"CHIRM project root is not a directory: {root}")
+    return root
+
+
+def import_model(path, root=None, *, report=None):
+    path = Path(bpy.path.abspath(os.fspath(path))).resolve()
+    root = project_directory(path, root)
     source = path.read_text(encoding="utf8")
     doc = parse_model(source)
     providers = [(key, p) for key, p in PROVIDERS.items() if p.accepts(doc)]
@@ -271,6 +284,18 @@ def import_model(path, root=None):
                            for j, variants in enumerate(materials.values())}}
                 for i, label in enumerate(names)}
             collection["chirm_active_set"] = 0
+        missing = [] if provider else [name for name in materials if name not in bindings_source.materials]
+        if report and missing:
+            namespaces = ", ".join(doc["namespaces"])
+            detail = f" Enable the game extension for @{namespaces}." if namespaces else ""
+            report({"WARNING"}, f"{path.name}: imported geometry with placeholder materials "
+                   f"({', '.join(map(str, missing))}).{detail} Project root: {root}")
+        elif report:
+            variants = {mat for group in materials.values() for mat in group}
+            images = {node.image for mat in variants if mat.node_tree for node in mat.node_tree.nodes
+                      if node.type == "TEX_IMAGE" and node.image}
+            report({"INFO"}, f"{path.name}: imported {len(collection.objects)} mesh object(s), "
+                   f"{len(variants)} material(s), {len(images)} image(s). Project root: {root}")
         collection["chirm_source"] = source
         collection["chirm_provider"] = key
         bpy.context.scene.collection.children.link(collection)

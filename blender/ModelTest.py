@@ -37,6 +37,26 @@ with TemporaryDirectory() as folder:
     assert bpy.ops.export_scene.chirm(filepath=str(path)) == {"FINISHED"}
     updated = chirp_io.model.parse_model(path.read_text())["sections"]["meshes"]["rows"]
     assert [(r[0], r[1], r[4]) for r in updated] == [(r[0], r[1], r[4]) for r in sections["meshes"]["rows"]]
+    # Keep the model and its project in different directories, just as the
+    # import browser can navigate away after selecting a project root.
+    project = Path(folder) / "Shared Materials"
+    project.mkdir()
+    (project / "Materials.chirm").write_text("chirp_material\n")
+    nested = Path(folder) / "Models" / "Nested.chirm"
+    nested.parent.mkdir()
+    nested.write_text(path.read_text().replace("chirp_model", 'chirp_model\n@include("$/Materials.chirm")', 1))
+    assert bpy.ops.import_scene.chirm(filepath=str(nested), project_root=str(project)) == {"FINISHED"}
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(folder) / "working.blend"))
+    assert bpy.ops.import_scene.chirm(filepath=str(nested), project_root="//Shared Materials") == {"FINISHED"}
+    reports = []
+    chirp_io.model.import_model(nested, project, report=lambda level, message: reports.append((level, message)))
+    assert len(reports) == 1 and reports[0][0] == {"WARNING"} and "placeholder" in reports[0][1]
+    try:
+        chirp_io.model.import_model(nested, nested.parent)
+    except FileNotFoundError as error:
+        assert error.filename == str(nested.parent / "Materials.chirm")
+    else:
+        raise AssertionError("accepted a missing project-root include")
     again = chirp_io.model.import_model(path)
     assert len(again.objects) == 1
     assert tuple(again.objects[0].data.uv_layers[0].data[0].uv) == (.875, .25)
