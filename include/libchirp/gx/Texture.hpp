@@ -4,6 +4,8 @@
 #include "libchirp/gx/GXEnum.hpp"
 #include "libchirp/math/ChirpColor.hpp"
 
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace chirp::gx {
@@ -65,6 +67,17 @@ public:
   void ImportImage(const std::filesystem::path& path, u16 paletteCount = 0);
   void ExportImage(const std::filesystem::path& path) const;
 
+  using MipImagePaths = std::vector< std::optional< std::filesystem::path > >;
+  // Paths are in level order. An empty path entry regenerates that level from its predecessor.
+  void ImportMipImages(const MipImagePaths& paths, u16 paletteCount = 0);
+  ChirpTexture GetMipImage(unsigned level) const;
+  size_t GetMipByteSize(unsigned level) const;
+  u16 GetGeneratedMipMask() const { return m_generatedMipMask; }
+  u16 FindRegenerableMipLevels() const;
+  void SetGeneratedMipMask(u16 mask);
+  ChirpImageData PackMipLevels() const;
+  void UnpackMipLevels(u16 generatedMask, std::span< const u8 > stored);
+
   const ChirpPaletteData& GetPaletteData() const { return m_palette; }
   const ChirpImageData& GetImageData() const { return m_data; }
   ChirpPaletteData& GetPaletteData() { return m_palette; }
@@ -101,6 +114,8 @@ private:
   bool m_biasClamp;
   bool m_edgeLod;
 
+  ChirpTexture MakeMipImage(unsigned level) const;
+  u16 m_generatedMipMask = 0;
   ChirpPaletteData m_palette;
   ChirpImageData m_data;
 };

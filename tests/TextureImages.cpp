@@ -72,6 +72,44 @@ void CheckContainerOrder(const fs::path& root) {
       throw std::runtime_error("Invalid GX RGB565 byte order");
 }
 
+void CheckMixedMips() {
+  using namespace chirp::binary;
+  ChirpBinary binary;
+  auto* section = binary.CreateSection< ChirpBinaryTextures >("CTEX");
+  auto* texture = section->CreateTexture("mixed", 8, 8, TexFmt::I8, PaletteFmt::IA8, 4);
+  Bytes packed(96);
+  packed[64] = 0xab;
+  texture->UnpackMipLevels(0x0a, packed);
+  const auto expanded = texture->GetImageData();
+  if (expanded.size() != 160 || expanded[96] != 0xab || expanded[128] != 0xab ||
+      texture->PackMipLevels() != packed)
+    throw std::runtime_error("incorrect mixed GX chain");
+  for (const auto order : {athena::Endian::Big, athena::Endian::Little}) {
+    athena::io::VectorWriter writer;
+    writer.setEndian(order);
+    if (!binary.Export(writer))
+      throw std::runtime_error("cannot write mixed CTEX");
+    const auto& bytes = writer.data();
+    athena::io::MemoryReader reader(bytes.data(), bytes.size());
+    reader.setEndian(order);
+    ChirpBinary round;
+    if (!round.Import(reader))
+      throw std::runtime_error("cannot read mixed CTEX");
+    auto* result = round.GetSection< ChirpBinaryTextures >("CTEX")->GetTexture("mixed");
+    if (!result || result->GetGeneratedMipMask() != 0x0a || result->GetImageData() != expanded)
+      throw std::runtime_error("mixed CTEX lost authored data or mip mask");
+  }
+  for (const u16 mask : {1, 16, 0}) {
+    try {
+      texture->UnpackMipLevels(mask, packed);
+    } catch (const std::runtime_error&) {
+      if (texture->GetGeneratedMipMask() == 0x0a && texture->GetImageData() == expanded)
+        continue;
+    }
+    throw std::runtime_error("accepted an invalid mip plan or changed existing data");
+  }
+}
+
 void RoundTrip(const fs::path& root, TexFmt format, size_t byteCount) {
   ChirpTexture original("pattern", 8, 8, format);
   auto& pixels = original.GetImageData();
@@ -197,6 +235,7 @@ int main(int argc, char** argv) {
     const chirp::ChirpTemporaryFolder workspace(argv[1]);
     const auto& root = workspace.GetPath();
     chirp::Init();
+    CheckMixedMips();
     CheckContainerOrder(root);
     CheckCmprTransparency(root);
     for (auto fmt : {TexFmt::I4, TexFmt::C4, TexFmt::CMPR})
