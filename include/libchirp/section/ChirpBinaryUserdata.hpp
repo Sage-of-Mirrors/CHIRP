@@ -16,6 +16,7 @@ public:
   bool Import(SectionReader& inStream) override;
   bool Export(SectionWriter& outStream) override;
 
+  const ChirpKeyValue& GetUserDataRoot() const { return m_userDataRoot; }
   ChirpKeyValue& GetUserDataRoot() { return m_userDataRoot; }
 
   static std::unique_ptr< ChirpBinarySection > CreateUSRSection(u32 size, u32 elementCount,

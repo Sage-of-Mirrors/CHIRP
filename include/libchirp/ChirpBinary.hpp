@@ -77,6 +77,12 @@ public:
     return nullptr;
   }
 
+  template < typename T >
+  const T* FindSection(FourCC type) const {
+    const auto found = m_sections.find(type);
+    return found == m_sections.end() ? nullptr : dynamic_cast< const T* >(found->second.get());
+  }
+
   // Attempts to create a section of the given type for this ChirpBinary instance.
   // Returns nullptr if the creation fails due to an invalid type being passed,
   // or if this instance already contains a section of the given type.
