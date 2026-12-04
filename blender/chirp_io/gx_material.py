@@ -271,7 +271,7 @@ class ExportGXMaterial(bpy.types.Operator, ExportHelper):
             row = material_row(context.active_object.active_material)
             path = Path(self.filepath)
             source = path.read_text(encoding="utf8") if path.is_file() else "chirp_material\n"
-            doc = model._chirp.parse(source)
+            doc = model.parse_document(source)
             if doc["type"] != "chirp_material":
                 raise ValueError("Choose a CHIRM material document")
             rows = model.rows(doc, "materials")
@@ -286,7 +286,7 @@ class ExportGXMaterial(bpy.types.Operator, ExportHelper):
             else:
                 rows = [row]
             text = model.write_sections(source, doc, {"materials": rows})
-            model._chirp.parse(text)
+            model.parse_document(text)
             from tempfile import NamedTemporaryFile
             with NamedTemporaryFile(mode="w", encoding="utf8", dir=path.parent, delete=False) as f:
                 f.write(text)

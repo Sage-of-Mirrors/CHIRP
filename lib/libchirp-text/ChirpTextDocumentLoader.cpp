@@ -7,9 +7,12 @@
 // TODO: Rewrite to use athena instead
 
 namespace chirp::text {
-ChirpTextDocumentLoader::ChirpTextDocumentLoader(const std::filesystem::path& projectRoot, ChirpTextIncludeResolver resolver)
+ChirpTextDocumentLoader::ChirpTextDocumentLoader(const std::filesystem::path& projectRoot,
+                                                 ChirpTextIncludeResolver resolver,
+                                                 ChirpIntegerResolver integers)
 : mProjectRoot(std::filesystem::absolute(projectRoot))
-, mResolver(std::move(resolver)) {
+, mResolver(std::move(resolver))
+, mIntegers(std::move(integers)) {
   if (mProjectRoot.empty()) {
     mProjectRoot = std::filesystem::current_path();
   }
@@ -50,7 +53,7 @@ std::shared_ptr<ChirpTextDocument> ChirpTextDocumentLoader::Load(const std::file
     return {};
   }
 
-  ChirpTextParser parser(std::move(tokens));
+  ChirpTextParser parser(std::move(tokens), mIntegers);
   auto document = std::make_shared<ChirpTextDocument>(parser.Parse(diagnostics));
   if (!diagnostics.HasErrors()) {
     ResolveIncludes(*document, actualPath, diagnostics);

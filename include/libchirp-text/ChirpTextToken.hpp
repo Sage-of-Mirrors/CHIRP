@@ -17,6 +17,12 @@ enum class ChirpTextTokenKind {
   RBrace,
   Comma,
   Equals,
+  BitOr,
+  BitXor,
+  BitAnd,
+  BitNot,
+  ShiftLeft,
+  ShiftRight,
   Newline,
 };
 

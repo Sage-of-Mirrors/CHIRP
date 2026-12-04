@@ -1,10 +1,55 @@
 #include "libchirp-text/ChirpTextParser.hpp"
 
+#include <bit>
+#include <charconv>
 #include <cstdlib>
 
 namespace chirp::text {
-ChirpTextParser::ChirpTextParser(std::vector<ChirpTextToken> tokens)
-: mTokens(std::move(tokens)) {}
+namespace {
+using Kind = ChirpTextTokenKind;
+int Precedence(Kind kind) {
+  switch (kind) {
+  case Kind::BitOr:
+    return 1;
+  case Kind::BitXor:
+    return 2;
+  case Kind::BitAnd:
+    return 3;
+  case Kind::ShiftLeft:
+  case Kind::ShiftRight:
+    return 4;
+  default:
+    return 0;
+  }
+}
+
+std::optional< s64 > Integer(std::string_view text) {
+  const bool negative = text.starts_with('-');
+  if (negative || text.starts_with('+'))
+    text.remove_prefix(1);
+  int base = 10;
+  if (text.starts_with("0x") || text.starts_with("0X"))
+    base = 16;
+  if (text.starts_with("0b") || text.starts_with("0B"))
+    base = 2;
+  if (base != 10)
+    text.remove_prefix(2);
+  u64 value = 0;
+  auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+  if (error != std::errc{} || end != text.data() + text.size())
+    return {};
+  constexpr u64 sign = u64{1} << 63;
+  if (negative && value > sign)
+    return {};
+  if (!negative && base == 10 && value >= sign)
+    return {};
+  return std::bit_cast< s64 >(negative ? u64{0} - value : value);
+}
+} // namespace
+
+ChirpTextParser::ChirpTextParser(std::vector< ChirpTextToken > tokens,
+                                 ChirpIntegerResolver integers)
+: mIntegers(std::move(integers)), mTokens(std::move(tokens)) {}
 
 const ChirpTextToken& ChirpTextParser::Peek(const std::size_t offset) const {
   const auto i = mIndex + offset < mTokens.size() ? mIndex + offset : mTokens.size() - 1;
@@ -298,12 +343,14 @@ void ChirpTextParser::ParseSectionStatement(ChirpTextDocument::Section& section,
   }
   if (key.mText == "count") {
     if (Match(ChirpTextTokenKind::Equals)) {}
-    const auto value = Expect(ChirpTextTokenKind::Integer, diagnostics, "expected integer count");
+    auto value = ParseValue(diagnostics);
+    if (!std::holds_alternative< s64 >(value.mData))
+      Fail(diagnostics, value.mSpan, "expected integer count");
     if (mFailed) {
       return;
     }
     const ChirpTextDocument::CountStatement count{
-        .mValue = std::strtoll(value.mText.c_str(), nullptr, 10),
+        .mValue = std::get< s64 >(value.mData),
         .mSpan =
             {
                 .mBegin = key.mSpan.mBegin,
@@ -331,24 +378,89 @@ void ChirpTextParser::ParseSectionStatement(ChirpTextDocument::Section& section,
 }
 
 ChirpTextValue ChirpTextParser::ParseValue(ChirpDiagnosticBag& diagnostics) {
-  if (Check(ChirpTextTokenKind::LParen)) {
-    return ParseTuple(diagnostics);
-  }
-  return ParseScalar(diagnostics);
+  ExpressionState state;
+  return ParseExpression(diagnostics, 1, state);
 }
 
-ChirpTextValue ChirpTextParser::ParseTuple(ChirpDiagnosticBag& diagnostics) {
+ChirpTextValue ChirpTextParser::ParseExpression(ChirpDiagnosticBag& diagnostics, int minPrecedence,
+                                                ExpressionState& state) {
+  const auto begin = Peek().mSpan.mBegin;
+  ChirpTextValue value;
+  if (Match(Kind::BitNot)) {
+    SkipValueTrivia();
+    value = ParseExpression(diagnostics, 5, state);
+    auto* number = std::get_if< s64 >(&value.mData);
+    if (!number) {
+      Fail(diagnostics, value.mSpan, "expected integer operand after '~'");
+      return {};
+    }
+    *number = ~*number;
+    value.mSpan.mBegin = begin;
+    state.usedOperator = true;
+  } else if (Check(Kind::LParen)) {
+    value = ParseTuple(diagnostics, minPrecedence > 1, state);
+  } else {
+    value = ParseScalar(diagnostics);
+  }
+
+  while (!mFailed && Precedence(Peek().mKind) >= minPrecedence) {
+    const auto op = mTokens[mIndex++];
+    SkipValueTrivia();
+    ExpressionState rhsState;
+    auto rhs = ParseExpression(diagnostics, Precedence(op.mKind) + 1, rhsState);
+    auto* left = std::get_if< s64 >(&value.mData);
+    auto* right = std::get_if< s64 >(&rhs.mData);
+    if (!left || !right) {
+      Fail(diagnostics, !left ? value.mSpan : rhs.mSpan,
+           "bitwise operators require integer operands");
+      return {};
+    }
+    switch (op.mKind) {
+    case Kind::BitOr:
+      *left |= *right;
+      break;
+    case Kind::BitXor:
+      *left ^= *right;
+      break;
+    case Kind::BitAnd:
+      *left &= *right;
+      break;
+    case Kind::ShiftLeft:
+    case Kind::ShiftRight:
+      if (*right < 0 || *right >= 64) {
+        Fail(diagnostics, rhs.mSpan, "shift count must be between 0 and 63");
+        return {};
+      }
+      if (op.mKind == Kind::ShiftLeft)
+        *left = std::bit_cast< s64 >(static_cast< u64 >(*left) << *right);
+      else
+        *left >>= *right;
+      break;
+    default:
+      break;
+    }
+    value.mSpan.mEnd = rhs.mSpan.mEnd;
+    state.usedOperator = true;
+  }
+  return value;
+}
+
+ChirpTextValue ChirpTextParser::ParseTuple(ChirpDiagnosticBag& diagnostics, bool operand,
+                                           ExpressionState& state) {
   const auto open = Expect(ChirpTextTokenKind::LParen, diagnostics, "expected '('");
   if (mFailed) {
     return {};
   }
 
   ChirpTextValue::ChirpTextTuple values;
+  ExpressionState inner;
+  bool comma = false;
   SkipValueTrivia();
 
   if (!Check(ChirpTextTokenKind::RParen)) {
     while (true) {
-      values.push_back(ParseValue(diagnostics));
+      inner = {};
+      values.push_back(ParseExpression(diagnostics, 1, inner));
       if (mFailed) {
         return {};
       }
@@ -356,7 +468,10 @@ ChirpTextValue ChirpTextParser::ParseTuple(ChirpDiagnosticBag& diagnostics) {
       if (!Match(ChirpTextTokenKind::Comma)) {
         break;
       }
+      comma = true;
       SkipValueTrivia();
+      if (Check(Kind::RParen))
+        break;
     }
   }
 
@@ -364,6 +479,16 @@ ChirpTextValue ChirpTextParser::ParseTuple(ChirpDiagnosticBag& diagnostics) {
   const auto close = Expect(ChirpTextTokenKind::RParen, diagnostics, "expected ')'");
   if (mFailed) {
     return {};
+  }
+  if (values.size() == 1 && !comma) {
+    if (const auto* number = std::get_if< s64 >(&values.front().mData))
+      state.groupedInteger = *number;
+    else
+      state.groupedInteger = inner.groupedInteger;
+    if (state.groupedInteger && (operand || inner.usedOperator || Precedence(Peek().mKind))) {
+      state.usedOperator = inner.usedOperator;
+      return ChirpTextValue{*state.groupedInteger, {open.mSpan.mBegin, close.mSpan.mEnd}};
+    }
   }
   return ChirpTextValue{
       std::move(values),
@@ -378,10 +503,12 @@ ChirpTextValue ChirpTextParser::ParseScalar(ChirpDiagnosticBag& diagnostics) {
   const auto& token = Peek();
 
   if (Match(ChirpTextTokenKind::Integer)) {
-    return ChirpTextValue{
-        static_cast<std::int64_t>(std::strtoll(token.mText.c_str(), nullptr, 10)),
-        token.mSpan,
-    };
+    auto value = Integer(token.mText);
+    if (!value) {
+      Fail(diagnostics, token.mSpan, "invalid or out-of-range integer");
+      return {};
+    }
+    return ChirpTextValue{*value, token.mSpan};
   }
 
   if (Match(ChirpTextTokenKind::Float)) {
@@ -399,6 +526,10 @@ ChirpTextValue ChirpTextParser::ParseScalar(ChirpDiagnosticBag& diagnostics) {
   }
 
   if (Match(ChirpTextTokenKind::Identifier)) {
+    if (mIntegers) {
+      if (auto value = mIntegers(token.mText))
+        return ChirpTextValue{*value, token.mSpan};
+    }
     if (token.mText == "true") {
       return ChirpTextValue{
           true,

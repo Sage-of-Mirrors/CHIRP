@@ -31,6 +31,18 @@ const char* ChirpTextTokenKindName(const ChirpTextTokenKind kind) {
     return ",";
   case ChirpTextTokenKind::Equals:
     return "=";
+  case ChirpTextTokenKind::BitOr:
+    return "|";
+  case ChirpTextTokenKind::BitXor:
+    return "^";
+  case ChirpTextTokenKind::BitAnd:
+    return "&";
+  case ChirpTextTokenKind::BitNot:
+    return "~";
+  case ChirpTextTokenKind::ShiftLeft:
+    return "<<";
+  case ChirpTextTokenKind::ShiftRight:
+    return ">>";
   case ChirpTextTokenKind::Newline:
     return "newline";
   }

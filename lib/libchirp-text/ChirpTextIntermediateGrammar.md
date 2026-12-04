@@ -21,7 +21,7 @@ section-item   = count
                 | property
                 | comment ;
 
-count           = "count" , integer ;
+count           = "count" , integer-expression ;
 
 row             = "%{" , value-list? , "}%" ;
 
@@ -36,14 +36,20 @@ user-data-item  = user-data
 value-list      = value , { "," , value } ;
 
 value           = string
-                | integer
+                | integer-expression
                 | float
                 | boolean
                 | null
                 | identifier
                 | tuple ;
 
-tuple           = "(" , value-list? , ")" ;
+integer-expression = xor , { "|" , xor } ;
+xor             = and , { "^" , and } ;
+and             = shift , { "&" , shift } ;
+shift           = unary , { ("<<" | ">>") , unary } ;
+unary           = "~" , unary | integer | integer-name | "(" , integer-expression , ")" ;
+integer-name    = identifier ;  (* supplied by the consuming application *)
+tuple           = "(" , [ value-list , [ "," ] ] , ")" ;
 
 boolean         = "true"
                 | "false" ;
@@ -66,7 +72,9 @@ identifier-part = letter
 
 string          = '"' , string-character* , '"' ;
 
-integer         = sign? , digit , digit* ;
+integer         = sign? , (digit , digit* | ("0x" | "0X") , hex-digit+
+                          | ("0b" | "0B") , ("0" | "1")+) ;
+hex-digit       = digit | "a".."f" | "A".."F" ;
 
 float           = sign? , (
                     digit , digit* , "." , digit* , exponent? , float-suffix?
@@ -86,6 +94,21 @@ letter          = "A".."Z"
 
 digit           = "0".."9" ;
 ```
+
+## Integer expressions
+
+Integer values accept bitwise operators. From tightest to loosest, precedence is
+`~`, then `<<` and `>>`, then `&`, then `^`, then `|`. Binary operators
+associate left to right. For example, `1 << 0 | 1 << 2` gives 5. Shifts accept
+counts from 0 through 63. Left shift discards bits outside the 64-bit word,
+and right shift sign-extends. Hexadecimal and binary literals can specify any
+64-bit pattern. An application can supply integer names through the parser's
+resolver. Quoted names remain strings.
+
+Parentheses can group operands, as in `(0x01 | 0x04) & ~0x02`. In a value
+position, `(1)` retains its original meaning as a one-element tuple.
+`(1 | 4)` groups an expression, and `(1 | 4,)` explicitly makes a tuple
+containing that expression. A comment or newline may follow an operator.
 
 ## Include paths
 

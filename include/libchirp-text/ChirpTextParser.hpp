@@ -1,13 +1,19 @@
 #pragma once
-#include "libchirp/ChirpDiagnostic.hpp"
 #include "libchirp-text/ChirpTextDocument.hpp"
 #include "libchirp-text/ChirpTextToken.hpp"
+#include "libchirp/ChirpDiagnostic.hpp"
+#include <functional>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace chirp::text {
+using ChirpIntegerResolver = std::function< std::optional< s64 >(std::string_view) >;
+
 class ChirpTextParser {
 public:
-  explicit ChirpTextParser(std::vector<ChirpTextToken> tokens);
+  explicit ChirpTextParser(std::vector< ChirpTextToken > tokens,
+                           ChirpIntegerResolver integers = {});
 
   ChirpTextDocument Parse(ChirpDiagnosticBag& diagnostics);
 
@@ -28,7 +34,15 @@ private:
   void ParseSectionStatement(ChirpTextDocument::Section& section, ChirpDiagnosticBag& diagnostics);
 
   [[nodiscard]] ChirpTextValue ParseValue(ChirpDiagnosticBag& diagnostics);
-  [[nodiscard]] ChirpTextValue ParseTuple(ChirpDiagnosticBag& diagnostics);
+  struct ExpressionState {
+    bool usedOperator = false;
+    // A legacy singleton tuple can serve as a grouped integer when an operator follows.
+    std::optional< s64 > groupedInteger;
+  };
+  ChirpTextValue ParseExpression(ChirpDiagnosticBag& diagnostics, int minPrecedence,
+                                 ExpressionState& state);
+  ChirpTextValue ParseTuple(ChirpDiagnosticBag& diagnostics, bool operand, ExpressionState& state);
+  ChirpIntegerResolver mIntegers;
   [[nodiscard]] ChirpTextValue ParseScalar(ChirpDiagnosticBag& diagnostics);
   [[nodiscard]] ChirpTextDocument::Row ParseRow(ChirpDiagnosticBag& diagnostics);
   std::vector<ChirpTextToken> mTokens;
