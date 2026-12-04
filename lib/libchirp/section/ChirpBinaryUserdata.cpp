@@ -1,3 +1,5 @@
+#include <bit>
+
 #include "libchirp/section/ChirpBinaryUserdata.hpp"
 
 #include <athena/VectorWriter.hpp>
@@ -29,7 +31,7 @@ struct KeyValueWriteVisitor {
   }
   void operator()(double val) {
     m_sectionWriter.writeUint32(static_cast< u32 >(m_doublesWriter.position()));
-    m_doublesWriter.writeDouble(val);
+    m_doublesWriter.writeUint64(std::bit_cast< u64 >(val));
   }
   void operator()(const std::string& val) {
     m_sectionWriter.writeUint32(static_cast< u32 >(m_stringsWriter.position()));
