@@ -1,0 +1,33 @@
+{
+  "document": "chirp_texture",
+  "sections": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.sections"
+    },
+    {
+      "file": "types/Texture.json",
+      "jsonPath": "$.sections"
+    }
+  ],
+  "records": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.records"
+    },
+    {
+      "file": "types/Texture.json",
+      "jsonPath": "$.records"
+    }
+  ],
+  "enums": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.enums"
+    },
+    {
+      "file": "types/Texture.json",
+      "jsonPath": "$.enums"
+    }
+  ]
+}

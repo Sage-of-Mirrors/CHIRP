@@ -1,0 +1,29 @@
+chirp_texture
+
+# The document header uses a (major, minor) version tuple.
+@chirp
+{
+    version = (0, 1)
+}
+
+%textures%
+version = (0, 2)
+count 1
+
+# Each %{ ... }% row describes one texture. The lines below group its fields:
+#   name
+#   width, height, palette entries, mip levels
+#   image format, palette format
+#   wrap S/T, min/mag filters, anisotropy
+#   bias clamp, edge LOD, minimum LOD, maximum LOD, LOD bias
+#   source image ($/ is relative to the project root)
+# The first path supplies level zero. previous samples the preceding level.
+# The 2x2 image is authored. root generates the final 1x1 directly from level zero.
+%{
+    "Checker",
+    8, 8, 2, 4,
+    C4, RGB565,
+    Repeat, Repeat, Near, Near, Aniso_1,
+    false, false, 0.0, 0.0, 0.0,
+    ("$/textures/Checker.tga", previous, "$/textures/Checker_2.tga", root)
+}%

@@ -1,0 +1,75 @@
+{
+  "sections": {
+    "textures": {
+      "fourcc": "CTEX",
+      "row": "Texture",
+      "chunks": [
+        "ImageData",
+        "PaletteData",
+        "TextureNames"
+      ]
+    }
+  },
+  "records": {
+    "Texture": {
+      "name": "string",
+      "width": "u16",
+      "height": "u16",
+      "paletteColorCount": "u16",
+      "mipCount": "u16",
+      "imageFormat": "TexFmt",
+      "paletteFormat": "PaletteFmt",
+      "wrapS": "TexWrapMode",
+      "wrapT": "TexWrapMode",
+      "minFilter": "TexFilter",
+      "magFilter": "TexFilter",
+      "anisotropy": "Anisotropy",
+      "lodBiasClamp": "bool",
+      "edgeLod": "bool",
+      "minLod": "f32",
+      "maxLod": "f32",
+      "lodBias": "f32",
+      "file": "path|(path|previous|root|null)[]"
+    }
+  },
+  "enums": {
+    "TexWrapMode": {
+      "Clamp": 0,
+      "Repeat": 1,
+      "Mirror": 2,
+      "Max": 3
+    },
+    "TexFilter": {
+      "Near": 0,
+      "Linear": 1,
+      "NearMipNear": 2,
+      "LinMipNear": 3,
+      "NearMipLin": 4,
+      "LinMipLin": 5
+    },
+    "TexFmt": {
+      "I4": 0,
+      "I8": 1,
+      "IA4": 2,
+      "IA8": 3,
+      "RGB565": 4,
+      "RGB5A3": 5,
+      "RGBA8": 6,
+      "C4": 8,
+      "C8": 9,
+      "C14X2": 10,
+      "CMPR": 14
+    },
+    "PaletteFmt": {
+      "IA8": 0,
+      "RGB565": 1,
+      "RGB5A3": 2
+    },
+    "Anisotropy": {
+      "Aniso_1": 0,
+      "Aniso_2": 1,
+      "Aniso_4": 2,
+      "Aniso_Max": 3
+    }
+  }
+}
