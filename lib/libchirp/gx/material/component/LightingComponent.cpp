@@ -8,7 +8,11 @@ LightChannel* LightingComponent::GetLightChannel(ChannelId chanId) {
 
 LightChannel* LightingComponent::AddChannel(ChannelId chanId) {
   auto result = m_lightChannelMap.try_emplace(chanId);
-  return result.second ? &result.first->second : nullptr;
+  if (!result.second) {
+    return nullptr;
+  }
+  result.first->second.m_channelId = chanId;
+  return &result.first->second;
 }
 
 bool LightingComponent::RemoveChannel(ChannelId chanId) {

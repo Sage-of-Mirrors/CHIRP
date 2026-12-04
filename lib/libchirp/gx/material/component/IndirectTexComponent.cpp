@@ -10,13 +10,15 @@ bool IndirectTexComponent::HasIndirectTexStage(u32 dirStageIndex, u32 indTexInde
   }
 
   auto& indStages = m_indTexStages[dirStageIndex];
-  return !indStages.empty() && static_cast< size_t >(indTexIndex) < indStages.size();
+  return indTexIndex < indStages.size() && indStages[indTexIndex].has_value();
 }
 
 u32 IndirectTexComponent::GetIndirectTexStageCount() const {
   u32 result{0};
   for (const auto& indStages : m_indTexStages) {
-    result += static_cast< u32 >(indStages.size());
+    for (const auto& stage : indStages) {
+      result += stage.has_value();
+    }
   }
 
   return result;
@@ -24,7 +26,7 @@ u32 IndirectTexComponent::GetIndirectTexStageCount() const {
 
 IndirectTexStage* IndirectTexComponent::GetIndirectTexStage(u32 dirStageIndex, u32 indTexIndex) {
   return HasIndirectTexStage(dirStageIndex, indTexIndex)
-             ? &m_indTexStages[dirStageIndex][indTexIndex]
+             ? &*m_indTexStages[dirStageIndex][indTexIndex]
              : nullptr;
 }
 
@@ -33,13 +35,12 @@ IndirectTexStage* IndirectTexComponent::AddIndirectTexStage(u32 dirStageIndex) {
     return nullptr;
   }
 
-  auto& indStages = m_indTexStages[dirStageIndex];
-  if (indStages.size() >= static_cast< size_t >(gx::IndTexStageId::IndTexStage_Max)) {
-    return nullptr;
+  for (u32 index = 0; index < static_cast< u32 >(gx::IndTexStageId::IndTexStage_Max); ++index) {
+    if (!HasIndirectTexStage(dirStageIndex, index)) {
+      return AddIndirectTexStage(dirStageIndex, index);
+    }
   }
-
-  indStages.emplace_back(dirStageIndex, static_cast< u32 >(indStages.size()));
-  return &indStages.back();
+  return nullptr;
 }
 
 IndirectTexStage* IndirectTexComponent::AddIndirectTexStage(u32 dirStageIndex, u32 indTexIndex) {
@@ -49,13 +50,11 @@ IndirectTexStage* IndirectTexComponent::AddIndirectTexStage(u32 dirStageIndex, u
   }
 
   auto& indStages = m_indTexStages[dirStageIndex];
-  if (static_cast< size_t >(indTexIndex) != indStages.size() ||
-      indStages.size() >= static_cast< size_t >(gx::IndTexStageId::IndTexStage_Max)) {
-    return nullptr;
+  if (indTexIndex >= indStages.size()) {
+    indStages.resize(indTexIndex + 1);
   }
-
-  indStages.emplace(indStages.begin() + indTexIndex, dirStageIndex, indTexIndex);
-  return &indStages[indTexIndex];
+  auto& slot = indStages[indTexIndex];
+  return slot ? nullptr : &slot.emplace(dirStageIndex, indTexIndex);
 }
 
 bool IndirectTexComponent::RemoveIndirectTexStage(u32 dirStageIndex, u32 indTexIndex) {

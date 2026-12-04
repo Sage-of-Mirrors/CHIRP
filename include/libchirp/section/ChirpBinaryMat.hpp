@@ -85,15 +85,15 @@ private:
 
   bool WriteCombinerCompEntries(athena::io::VectorWriter& outStream,
                                 gx::material::CombinerComponent& combinerComp);
-  bool WriteColorCompEntries(athena::io::VectorWriter& outStream,
-                             gx::material::ColorComponent& colorComp);
+  void WriteColorCompEntries(athena::io::VectorWriter& outStream,
+                             gx::material::ColorComponent& colorComp, u32 stageCount);
   bool WriteTextureComponent(ChunkWriterArray& writerArray,
                              gx::material::TextureComponent& texComp);
   bool WriteLightingCompEntries(athena::io::VectorWriter& outStream,
                                 gx::material::LightingComponent& lightingComp);
   bool WriteIndirectTexCompEntries(athena::io::VectorWriter& outStream,
                                    gx::material::IndirectTexComponent& indTexComp);
-  bool WritePixelEngineComponent(ChunkWriterArray& writerArray,
+  void WritePixelEngineComponent(ChunkWriterArray& writerArray,
                                  gx::material::PixelEngineComponent& pixelEngineComp);
 
   u32 m_combinerCompEntriesOffset{0};

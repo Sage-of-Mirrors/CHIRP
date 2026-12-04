@@ -4,6 +4,7 @@
 #include "libchirp/gx/GXEnum.hpp"
 #include "libchirp/math/ChirpMatrix3x4.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace chirp::gx::material {
@@ -31,26 +32,26 @@ public:
   math::ChirpMatrix3x4& GetIndTexMtx() { return m_indTexMtx; }
 
 private:
-  u32 m_dirStageId;
-  u32 m_indStageId;
+  u32 m_dirStageId{};
+  u32 m_indStageId{};
 
-  gx::IndTexFormat m_indTexFormat;
-  gx::IndTexBiasSel m_indTexBiasSel;
-  gx::IndTexMtxId m_indTexMtxId;
-  gx::IndTexWrap m_indTexWrapS;
-  gx::IndTexWrap m_indTexWrapT;
-  bool m_indTexAddPrev;
-  bool m_indTexLodEnabled;
-  gx::IndTexAlphaSel m_indTexAlphaSel;
+  gx::IndTexFormat m_indTexFormat{};
+  gx::IndTexBiasSel m_indTexBiasSel{};
+  gx::IndTexMtxId m_indTexMtxId{};
+  gx::IndTexWrap m_indTexWrapS{};
+  gx::IndTexWrap m_indTexWrapT{};
+  bool m_indTexAddPrev{};
+  bool m_indTexLodEnabled{};
+  gx::IndTexAlphaSel m_indTexAlphaSel{};
 
-  gx::TexCoordId m_indTexCoordId;
-  gx::TexMapId m_indTexMapId;
+  gx::TexCoordId m_indTexCoordId{};
+  gx::TexMapId m_indTexMapId{};
 
-  gx::IndTexScale m_indTexScaleS;
-  gx::IndTexScale m_indTexScaleT;
+  gx::IndTexScale m_indTexScaleS{};
+  gx::IndTexScale m_indTexScaleT{};
 
-  s8 m_indTexMtxScaleExp;
-  math::ChirpMatrix3x4 m_indTexMtx;
+  s8 m_indTexMtxScaleExp{};
+  math::ChirpMatrix3x4 m_indTexMtx{};
 };
 
 class IndirectTexComponent {
@@ -66,6 +67,6 @@ public:
   bool RemoveIndirectTexStage(u32 dirStageIndex, u32 indTexIndex);
 
 private:
-  std::array< std::vector< IndirectTexStage >, 16 > m_indTexStages;
+  std::array< std::vector< std::optional< IndirectTexStage > >, 16 > m_indTexStages;
 };
 } // namespace chirp::gx::material
