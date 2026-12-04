@@ -1,0 +1,11 @@
+schema_version = "1.0.0"
+id = "chirp_io"
+version = "0.1.0"
+name = "CHIRM Model I/O"
+tagline = "Import and export CHIRM model geometry"
+maintainer = "CHIRP contributors"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:MIT"]
+[permissions]
+files = "Read and write CHIRM models and referenced textures"

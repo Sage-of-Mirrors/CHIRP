@@ -18,3 +18,8 @@ endif()
 if (CHIRP_BUILD_CLI)
   include(cmake/chirp-cli.cmake)
 endif()
+
+option(CHIRP_BUILD_BLENDER "Build the CHIRM Blender extension" OFF)
+if(CHIRP_BUILD_BLENDER)
+  add_subdirectory(blender)
+endif()
