@@ -181,6 +181,83 @@ class ModelMaterials:
         return texture_material(name, samples)
 
 
+def import_object(collection, name, ordinals, geometry, arrays, bindings_source, provider, materials):
+    mesh = bpy.data.meshes.new(name)
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    obj["chirm_meshes"] = ordinals
+    positions = []
+    faces = []
+    sources, primitives, material_indices = [], [], []
+    slots, columns = {}, {}
+    for ordinal in ordinals:
+        row_name, default, _, _, descriptors, batches = geometry[ordinal]
+        attrs = sorted((attribute(a) for a, _ in descriptors), key=ATTRIBUTES.index)
+        pos = attrs.index("Position")
+        # The uncooker owns seam welding. Keep each source row's topology intact.
+        local_vertices = {}
+        first_loop = 3 * len(faces)
+        for a in attrs:
+            if a != "Position" and a not in columns:
+                columns[a] = [0] * first_loop
+        for prim, corners in enumerate(batches):
+            if len(corners) % 3 or any(len(v) != len(attrs) for v in corners):
+                raise ValueError(f"{row_name}: invalid triangle list")
+            if not corners:
+                continue
+            binding = provider.binding(ordinal, prim, default) if provider else default
+            if binding not in materials:
+                materials[binding] = bindings_source.material(binding)
+                materials[binding]["chirm_binding"] = binding
+            mat = materials[binding]
+            if binding not in slots:
+                slots[binding] = len(mesh.materials)
+                mesh.materials.append(mat)
+            if mat.use_nodes:
+                for node in mat.node_tree.nodes:
+                    if node.type == "UVMAP" and node.uv_map not in attrs:
+                        raise ValueError(f"{row_name}: missing {node.uv_map} for {mat.name}")
+            for start in range(0, len(corners), 3):
+                face = []
+                for v in corners[start:start+3]:
+                    for a, idx in zip(attrs, v):
+                        if not isinstance(idx, int) or idx < 0 or (a in arrays and idx >= len(arrays[a])):
+                            raise ValueError(f"{row_name}: invalid {a} index {idx}")
+                        if a != "Position":
+                            columns[a].append(idx + 1)
+                    idx = v[pos]
+                    if idx not in local_vertices:
+                        local_vertices[idx] = len(positions)
+                        positions.append(idx)
+                    face.append(local_vertices[idx])
+                faces.append(face)
+                sources.append(ordinal + 1)
+                primitives.append(prim + 1)
+                material_indices.append(slots[binding])
+        for a, indices in columns.items():
+            if a not in attrs:
+                indices.extend([0] * (3 * len(faces) - first_loop))
+
+    coords = [tuple(arrays["Position"][i]) for i in positions]
+    mesh.from_pydata([(*v, 0) if len(v) == 2 else v for v in coords], [], faces)
+    mesh.update()
+    set_ints(mesh, "chirm_position", "POINT", [i + 1 for i in positions])
+    set_ints(mesh, "chirm_surface", "FACE", sources)
+    set_ints(mesh, "chirm_primitive", "FACE", primitives)
+    mesh.polygons.foreach_set("material_index", material_indices)
+    for a, indices in columns.items():
+        set_ints(mesh, "chirm_" + a, "CORNER", indices)
+        if a.startswith("TexCoord"):
+            layer = mesh.uv_layers.new(name=a)
+            for loop, index in zip(layer.data, indices):
+                if index:
+                    loop.uv = blender_uv(arrays[a][index - 1])
+        if a == "Normal" and arrays[a] and len(arrays[a][0]) == 3:
+            for face in mesh.polygons:
+                face.use_smooth = bool(indices[face.loop_start])
+            mesh.normals_split_custom_set([arrays[a][i-1] if i else (0, 0, 0) for i in indices])
+
+
 def import_model(path, root=None):
     path = Path(path).resolve()
     root = Path(root or path.parent).resolve()
@@ -199,62 +276,13 @@ def import_model(path, root=None):
     collection = bpy.data.collections.new(path.stem)
     materials = {}
     try:
-        for ordinal, (name, default, _, _, descriptors, primitives) in enumerate(geometry):
-            attrs = sorted((attribute(a) for a, _ in descriptors), key=ATTRIBUTES.index)
-            pos = attrs.index("Position")
-            corners, primitive_ids, bindings = [], [], []
-            for prim, vertices in enumerate(primitives):
-                if len(vertices) % 3 or any(len(v) != len(attrs) for v in vertices):
-                    raise ValueError(f"{name}: invalid triangle list")
-                binding = provider.binding(ordinal, prim, default) if provider else default
-                corners.extend(vertices)
-                primitive_ids.extend([prim + 1] * (len(vertices) // 3))
-                bindings.extend([binding] * (len(vertices) // 3))
-            positions = {}
-            for v in corners:
-                for a, idx in zip(attrs, v):
-                    if not isinstance(idx, int) or idx < 0 or (a in arrays and idx >= len(arrays[a])):
-                        raise ValueError(f"{name}: invalid {a} index {idx}")
-                positions.setdefault(v[pos], len(positions))
-            mesh = bpy.data.meshes.new(name)
-            obj = bpy.data.objects.new(name, mesh)
-            collection.objects.link(obj)
-            obj["chirm_mesh"] = ordinal
-            coords = [tuple(arrays["Position"][i]) for i in positions]
-            mesh.from_pydata([(*v, 0) if len(v) == 2 else v for v in coords], [],
-                             [[positions[v[pos]] for v in corners[i:i+3]] for i in range(0, len(corners), 3)])
-            mesh.update()
-            set_ints(mesh, "chirm_position", "POINT", [i + 1 for i in positions])
-            set_ints(mesh, "chirm_primitive", "FACE", primitive_ids)
-            slots = {}
-            for face, binding in zip(mesh.polygons, bindings):
-                if binding not in materials:
-                    mat = bindings_source.material(binding)
-                    materials[binding] = mat
-                    mat["chirm_binding"] = binding
-                if binding not in slots:
-                    slots[binding] = len(mesh.materials)
-                    mesh.materials.append(materials[binding])
-                face.material_index = slots[binding]
-            for column, a in enumerate(attrs):
-                if a == "Position":
-                    continue
-                indices = [v[column] for v in corners]
-                set_ints(mesh, "chirm_" + a, "CORNER", [i + 1 for i in indices])
-                if a.startswith("TexCoord"):
-                    layer = mesh.uv_layers.new(name=a)
-                    for loop, idx in zip(layer.data, indices):
-                        uv = arrays[a][idx]
-                        loop.uv = (uv[0], 1 - (uv[1] if len(uv) > 1 else 0))
-                if a == "Normal" and indices and len(arrays[a][indices[0]]) == 3:
-                    for face in mesh.polygons:
-                        face.use_smooth = True
-                    mesh.normals_split_custom_set([arrays[a][i] for i in indices])
-            for mat in mesh.materials:
-                if mat.use_nodes:
-                    for node in mat.node_tree.nodes:
-                        if node.type == "UVMAP" and node.uv_map not in mesh.uv_layers:
-                            raise ValueError(f"{mesh.name}: missing {node.uv_map} for {mat.name}")
+        # A game adapter may partition an area document into several model definitions.
+        group_models = getattr(provider, "model_groups", None)
+        groups = group_models(path.stem) if group_models else None
+        if groups is None:
+            groups = {path.stem: list(range(len(geometry)))}
+        for name, ordinals in groups.items():
+            import_object(collection, name, ordinals, geometry, arrays, bindings_source, provider, materials)
         collection["chirm_source"] = source
         collection["chirm_provider"] = key
         bpy.context.scene.collection.children.link(collection)
@@ -349,6 +377,30 @@ class VertexArrays:
         return old
 
 
+def export_surfaces(objects):
+    surfaces = []
+    for obj in objects:
+        if obj.type != "MESH":
+            continue
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        ordinals = obj.get("chirm_meshes")
+        if ordinals is None:
+            # Older blend files store a single source row on the object.
+            surfaces.append((obj.get("chirm_mesh"), obj, list(mesh.loop_triangles)))
+            continue
+        batches = {ordinal: [] for ordinal in ordinals}
+        for tri in mesh.loop_triangles:
+            ordinal = source_index(mesh, "chirm_surface", tri.polygon_index)
+            if ordinal == -1 and len(ordinals) == 1:
+                ordinal = ordinals[0]
+            if ordinal not in batches:
+                raise ValueError(f"{obj.name}: face {tri.polygon_index} needs a source surface")
+            batches[ordinal].append(tri)
+        surfaces.extend((ordinal, obj, tris) for ordinal, tris in batches.items())
+    return sorted(surfaces, key=lambda item: item[0] if item[0] is not None else 1 << 30)
+
+
 def export_model(path, objects, collection=None):
     source = collection.get("chirm_source", "chirp_model\n\n") if collection else "chirp_model\n\n"
     doc = parse_model(source)
@@ -358,12 +410,11 @@ def export_model(path, objects, collection=None):
     provider = PROVIDERS.get(key)
     arrays = VertexArrays(doc)
     geometry, ranges = [], []
-    objects = sorted((o for o in objects if o.type == "MESH"), key=lambda o: o.get("chirm_mesh", 1 << 30))
-    if not objects:
+    surfaces = export_surfaces(objects)
+    if not surfaces:
         raise ValueError("No mesh objects to export")
-    for obj in objects:
+    for ordinal, obj, triangles in surfaces:
         mesh = obj.data
-        ordinal = obj.get("chirm_mesh")
         if ordinal is None:
             if provider or arrays.skinned:
                 raise ValueError("New meshes require explicit game bindings or skin weights")
@@ -379,9 +430,13 @@ def export_model(path, objects, collection=None):
             name, default, _, _, desc, _ = rows(doc, "meshes")[ordinal]
             uv_layers = {a: a for a in (attribute(d[0]) for d in desc) if a.startswith("TexCoord")}
         descriptors = sorted(desc, key=lambda d: ATTRIBUTES.index(attribute(d[0])))
-        mesh.calc_loop_triangles()
+        if not triangles and ordinal is not None:
+            row = list(rows(doc, "meshes")[ordinal])
+            row[5] = []
+            geometry.append(row)
+            continue
         batches = {}
-        for tri in mesh.loop_triangles:
+        for tri in triangles:
             poly = mesh.polygons[tri.polygon_index]
             mat = mesh.materials[poly.material_index] if len(mesh.materials) > poly.material_index else None
             binding = mat.get("chirm_binding", mat.name) if mat else default

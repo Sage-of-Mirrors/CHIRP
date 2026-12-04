@@ -1,5 +1,3 @@
-import sys
-
 import bpy
 from bpy.props import StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
@@ -68,11 +66,9 @@ def register():
     bpy.utils.register_class(ExportModel)
     bpy.types.TOPBAR_MT_file_import.append(import_menu)
     bpy.types.TOPBAR_MT_file_export.append(export_menu)
-    sys.modules["chirp_blender_api"] = sys.modules[__name__]
 
 
 def unregister():
-    sys.modules.pop("chirp_blender_api", None)
     bpy.types.TOPBAR_MT_file_import.remove(import_menu)
     bpy.types.TOPBAR_MT_file_export.remove(export_menu)
     bpy.utils.unregister_class(ExportModel)

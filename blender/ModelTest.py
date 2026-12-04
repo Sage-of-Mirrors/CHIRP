@@ -9,6 +9,7 @@ sys.path.insert(0, sys.argv[sys.argv.index("--") + 1])
 import chirp_io
 
 chirp_io.register()
+assert "chirp_blender_api" not in sys.modules
 with TemporaryDirectory() as folder:
     path = Path(folder) / "Cube.chirm"
     cube = bpy.context.active_object
@@ -24,11 +25,15 @@ with TemporaryDirectory() as folder:
     assert {row[1] for row in sections["meshes"]["rows"]} == {"Stone", "Metal"}
     assert bpy.ops.import_scene.chirm(filepath=str(path)) == {"FINISHED"}
     imported = bpy.context.collection
-    assert sum(len(obj.data.polygons) for obj in imported.objects) == 12
+    assert len(imported.objects) == 1
+    assert len(imported.objects[0].data.polygons) == 12
     obj = imported.objects[0]
     obj.data.uv_layers[0].data[0].uv = (.875, .25)
     assert bpy.ops.export_scene.chirm(filepath=str(path)) == {"FINISHED"}
+    updated = chirp_io.model.parse_model(path.read_text())["sections"]["meshes"]["rows"]
+    assert [(r[0], r[1], r[4]) for r in updated] == [(r[0], r[1], r[4]) for r in sections["meshes"]["rows"]]
     again = chirp_io.model.import_model(path)
+    assert len(again.objects) == 1
     assert tuple(again.objects[0].data.uv_layers[0].data[0].uv) == (.875, .25)
     try:
         chirp_io.model.parse_model("chirp_texture\n")
