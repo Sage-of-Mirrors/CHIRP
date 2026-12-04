@@ -1,11 +1,11 @@
 #include "libchirp/gx/Texture.hpp"
+#include "libchirp/ChirpTemporaryFolder.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cctype>
 #include <format>
 #include <fstream>
-#include <random>
 #include <span>
 #include <stdexcept>
 
@@ -55,25 +55,12 @@ Bytes Read(const Path& p) {
   return bytes;
 }
 void Save(const Path& p, const Bytes& bytes) {
-  if (!p.parent_path().empty())
-    std::filesystem::create_directories(p.parent_path());
   if (std::filesystem::exists(p)) {
     Check(Read(p) == bytes, "different image already exists at extraction path");
     return;
   }
-  std::random_device random;
-  Path staging;
-  do {
-    staging = p.parent_path() / (".retro-image-" + std::to_string(random()));
-  } while (!std::filesystem::create_directory(staging));
-  struct Cleanup {
-    Path path;
-    ~Cleanup() {
-      std::error_code error;
-      std::filesystem::remove_all(path, error);
-    }
-  } cleanup{staging};
-  const auto staged = staging / "image";
+  const ChirpTemporaryFolder staging(p.parent_path());
+  const auto staged = staging.GetPath() / "image";
   std::ofstream out(staged, std::ios::binary);
   out.exceptions(std::ios::badbit | std::ios::failbit);
   out.write(reinterpret_cast< const char* >(bytes.data()), bytes.size());

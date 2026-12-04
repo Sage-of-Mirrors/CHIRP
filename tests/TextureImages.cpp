@@ -1,4 +1,5 @@
 #include "libchirp/ChirpBinary.hpp"
+#include "libchirp/ChirpTemporaryFolder.hpp"
 #include "libchirp/gx/Texture.hpp"
 #include "libchirp/libchirp.hpp"
 #include "libchirp/section/ChirpBinaryTextures.hpp"
@@ -133,8 +134,8 @@ int main(int argc, char** argv) {
   try {
     if (argc != 2)
       return 1;
-    const fs::path root = argv[1];
-    fs::create_directories(root);
+    const chirp::ChirpTemporaryFolder workspace(argv[1]);
+    const auto& root = workspace.GetPath();
     chirp::Init();
     CheckContainerOrder(root);
     for (auto fmt : {TexFmt::I4, TexFmt::C4, TexFmt::CMPR})
