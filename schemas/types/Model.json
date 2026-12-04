@@ -1,0 +1,104 @@
+{
+  "sections": {
+    "vertex_attributes": {
+      "fourcc": "CVAT",
+      "row": "VertexAttribute",
+      "chunks": [
+        "Attributes"
+      ]
+    },
+    "meshes": {
+      "fourcc": "CGEO",
+      "row": "Mesh",
+      "chunks": [
+        "Attributes",
+        "Primitives",
+        "MeshNames",
+        "MaterialNames"
+      ]
+    }
+  },
+  "records": {
+    "VertexAttribute": {
+      "attribute": "VtxAttribute",
+      "size": "VtxComponentSize",
+      "type": "VtxComponentType",
+      "exponent": "u8",
+      "values": "f32[][]"
+    },
+    "Mesh": {
+      "name": "string",
+      "material": "string",
+      "minimum": "f32[3]",
+      "maximum": "f32[3]",
+      "attributes": "Attribute[]",
+      "primitives": "u16[][][]"
+    },
+    "Attribute": {
+      "attribute": "VtxAttribute",
+      "type": "VtxAttributeType"
+    }
+  },
+  "enums": {
+    "VtxAttribute": {
+      "PositionMatrixIndex": 0,
+      "Tex0MatrixIndex": 1,
+      "Tex1MatrixIndex": 2,
+      "Tex2MatrixIndex": 3,
+      "Tex3MatrixIndex": 4,
+      "Tex4MatrixIndex": 5,
+      "Tex5MatrixIndex": 6,
+      "Tex6MatrixIndex": 7,
+      "Tex7MatrixIndex": 8,
+      "Position": 9,
+      "Normal": 10,
+      "Color0": 11,
+      "Color1": 12,
+      "TexCoord0": 13,
+      "TexCoord1": 14,
+      "TexCoord2": 15,
+      "TexCoord3": 16,
+      "TexCoord4": 17,
+      "TexCoord5": 18,
+      "TexCoord6": 19,
+      "TexCoord7": 20,
+      "PositionMatrixArray": 21,
+      "NormalMatrixArray": 22,
+      "TexMatrixArray": 23,
+      "LightArray": 24,
+      "NormalBinormalTangent": 25,
+      "VtxAttributeMax": 26,
+      "Null": 255
+    },
+    "VtxComponentSize": {
+      "PositionXy": 0,
+      "PositionXyz": 1,
+      "NormalXyz": 0,
+      "NormalNbt": 1,
+      "NormalNbt3": 2,
+      "ColorRgb": 0,
+      "ColorRgba": 1,
+      "TexCoordS": 0,
+      "TexCoordSt": 1
+    },
+    "VtxComponentType": {
+      "Uint8": 0,
+      "Int8": 1,
+      "Uint16": 2,
+      "Int16": 3,
+      "Float": 4,
+      "Rgb565": 0,
+      "Rgb8": 1,
+      "Rgbx8": 2,
+      "Rgba4": 3,
+      "Rgba6": 4,
+      "Rgba8": 5
+    },
+    "VtxAttributeType": {
+      "None": 0,
+      "Direct": 1,
+      "Index8": 2,
+      "Index16": 3
+    }
+  }
+}

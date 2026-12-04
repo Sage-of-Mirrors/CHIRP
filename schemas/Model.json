@@ -1,0 +1,73 @@
+{
+  "document": "chirp_model",
+  "sections": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.sections"
+    },
+    {
+      "file": "types/Model.json",
+      "jsonPath": "$.sections"
+    },
+    {
+      "file": "types/Armature.json",
+      "jsonPath": "$.sections"
+    },
+    {
+      "file": "types/Material.json",
+      "jsonPath": "$.sections"
+    },
+    {
+      "file": "types/Texture.json",
+      "jsonPath": "$.sections"
+    }
+  ],
+  "records": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.records"
+    },
+    {
+      "file": "types/Model.json",
+      "jsonPath": "$.records"
+    },
+    {
+      "file": "types/Armature.json",
+      "jsonPath": "$.records"
+    },
+    {
+      "file": "types/Material.json",
+      "jsonPath": "$.records"
+    },
+    {
+      "file": "types/Texture.json",
+      "jsonPath": "$.records"
+    }
+  ],
+  "enums": [
+    {
+      "file": "types/Common.json",
+      "jsonPath": "$.enums"
+    },
+    {
+      "file": "types/Model.json",
+      "jsonPath": "$.enums"
+    },
+    {
+      "file": "types/Armature.json",
+      "jsonPath": "$.enums"
+    },
+    {
+      "file": "types/Material.json",
+      "jsonPath": "$.enums"
+    },
+    {
+      "file": "types/Texture.json",
+      "jsonPath": "$.enums"
+    }
+  ],
+  "maxSkinBindings": {
+    "file": "types/Armature.json",
+    "jsonPath": "$.maxSkinBindings"
+  }
+}

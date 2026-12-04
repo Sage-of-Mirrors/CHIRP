@@ -1,0 +1,71 @@
+chirp_model
+
+# Includes resolve from the project root. Use this directory as the root.
+@include("$/material.chirm")
+@include("$/texture.chirm")
+@include("$/armature.chirm")
+
+@chirp
+{
+    version = (0, 1)
+}
+
+# @ introduces a namespace. Properties can hold strings, numbers, booleans or null.
+@mesh_info
+{
+    label      = "Skinned triangle"
+    visible    = true
+    revision   = 1
+    unit_scale = 1.0
+
+    @selection
+    {
+        previous = null
+    }
+}
+
+%vertex_attributes%
+version = (0, 1)
+count 2
+
+# The four header fields select the attribute, component count, type and exponent.
+# The tuple below each header contains one value per vertex.
+%{
+    Position, PositionXyz, Float, 0,
+    (
+        (0, 0, 0),
+        (1, 0, 0),
+        (0, 1, 0)
+    )
+}%
+
+%{
+    TexCoord0, TexCoordSt, Float, 0,
+    (
+        (0, 0),
+        (1, 0),
+        (0, 1)
+    )
+}%
+
+%meshes%
+count 1
+
+# Name and material are followed by minimum and maximum bounds.
+# The descriptor list names the indexed attributes. Each primitive then lists
+# vertices as (position index, texture coordinate index) in GX attribute order.
+%{
+    "Triangle", "Surface",
+    (0, 0, 0), (1, 1, 0),
+    (
+        (Position,  Index16),
+        (TexCoord0, Index16)
+    ),
+    (
+        (
+            (0, 0),
+            (1, 1),
+            (2, 2)
+        )
+    )
+}%
