@@ -20,6 +20,11 @@ with TemporaryDirectory() as folder:
         poly.material_index = poly.index % 2
     assert bpy.ops.export_scene.chirm(filepath=str(path)) == {"FINISHED"}
     doc = chirp_io.model.parse_model(path.read_text())
+    annotated = path.read_text().replace("%{", "%{  # first field follows\n")
+    annotated = annotated.replace("(", "(  # tuple contents\n")
+    annotated_sections = chirp_io.model.parse_model(annotated)["sections"]
+    for name, section in doc["sections"].items():
+        assert annotated_sections[name]["rows"] == section["rows"]
     sections = doc["sections"]
     assert len(sections["meshes"]["rows"]) == 2
     assert {row[1] for row in sections["meshes"]["rows"]} == {"Stone", "Metal"}

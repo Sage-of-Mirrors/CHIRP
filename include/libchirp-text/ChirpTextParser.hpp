@@ -19,6 +19,7 @@ private:
   void Fail(ChirpDiagnosticBag& diagnostics, const ChirpSourceSpan& span, const char* message);
 
   void SkipNewlines();
+  void SkipValueTrivia();
   void ParseTopLevel(ChirpTextDocument& document, ChirpDiagnosticBag& diagnostics);
   void ParseInclude(ChirpTextDocument& document, ChirpDiagnosticBag& diagnostics);
   void ParseUserData(ChirpTextDocument& document, ChirpDiagnosticBag& diagnostics);

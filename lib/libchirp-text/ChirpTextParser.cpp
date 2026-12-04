@@ -40,6 +40,10 @@ void ChirpTextParser::SkipNewlines() {
   while (Match(ChirpTextTokenKind::Newline)) {}
 }
 
+void ChirpTextParser::SkipValueTrivia() {
+  while (Match(ChirpTextTokenKind::Newline) || Match(ChirpTextTokenKind::Hash)) {}
+}
+
 ChirpTextDocument ChirpTextParser::Parse(ChirpDiagnosticBag& diagnostics) {
   ChirpTextDocument document;
   SkipNewlines();
@@ -340,7 +344,7 @@ ChirpTextValue ChirpTextParser::ParseTuple(ChirpDiagnosticBag& diagnostics) {
   }
 
   ChirpTextValue::ChirpTextTuple values;
-  SkipNewlines();
+  SkipValueTrivia();
 
   if (!Check(ChirpTextTokenKind::RParen)) {
     while (true) {
@@ -348,14 +352,15 @@ ChirpTextValue ChirpTextParser::ParseTuple(ChirpDiagnosticBag& diagnostics) {
       if (mFailed) {
         return {};
       }
+      SkipValueTrivia();
       if (!Match(ChirpTextTokenKind::Comma)) {
         break;
       }
-      SkipNewlines();
+      SkipValueTrivia();
     }
   }
 
-  SkipNewlines();
+  SkipValueTrivia();
   const auto close = Expect(ChirpTextTokenKind::RParen, diagnostics, "expected ')'");
   if (mFailed) {
     return {};
@@ -435,21 +440,22 @@ ChirpTextDocument::Row ChirpTextParser::ParseRow(ChirpDiagnosticBag& diagnostics
   ChirpTextDocument::Row row;
   row.mSpan.mBegin = begin.mSpan.mBegin;
 
-  SkipNewlines();
+  SkipValueTrivia();
   if (!Check(ChirpTextTokenKind::Percent)) {
     while (true) {
       row.mFields.push_back(ParseValue(diagnostics));
       if (mFailed) {
         return {};
       }
+      SkipValueTrivia();
       if (!Match(ChirpTextTokenKind::Comma)) {
         break;
       }
-      SkipNewlines();
+      SkipValueTrivia();
     }
   }
 
-  SkipNewlines();
+  SkipValueTrivia();
   Expect(ChirpTextTokenKind::RBrace, diagnostics, "expected '}' in row");
   if (mFailed) {
     return {};
