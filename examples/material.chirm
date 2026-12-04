@@ -1,0 +1,102 @@
+chirp_material
+
+@chirp
+{
+    version = (0, 1)
+}
+
+%materials%
+count 1
+
+# This material samples Checker and writes its color and alpha to TevPrev.
+# Quoted strings name resources. Bare names select GX enum values.
+# Commas separate fields. Parentheses group records and lists, including
+# single-element lists such as ("Checker").
+#
+# The outer row contains these groups, separated below by blank lines:
+#   name
+#   TEV stages (color combiner, alpha combiner, texture order and stage colors)
+#   texture names, coordinate generators and coordinate matrices
+#   lighting channels (sources, mask, functions, ambient and material colors)
+#   indirect stages (selectors, scales, exponent and 3x4 matrix)
+#   pixel state (write masks, dithering, culling, alpha test, blend, fog and depth)
+%{
+    "Surface",
+
+    (
+        (
+            (Zero, Zero, Zero, TexColor, Add, Bias_0, Scale_1, true, TevPrev),
+            (Zero, Zero, Zero, TexAlpha, Add, Bias_0, Scale_1, true, TevPrev),
+            (TexCoord_0, TexMap_0, Color_0),
+            (
+                KColorSel_8_8, KAlphaSel_8_8, SwapSel_0, SwapSel_0,
+                (
+                    (0, 0, 0, 0),
+                    (0, 0, 0, 0),
+                    (0, 0, 0, 0),
+                    (0, 0, 0, 0)
+                ),
+                (
+                    (255, 255, 255, 255),
+                    (255,   0,   0, 255),
+                    (  0, 255,   0, 255),
+                    (  0,   0, 255, 255)
+                ),
+                (
+                    (Red,   Green, Blue,  Alpha),
+                    (Red,   Red,   Red,   Alpha),
+                    (Green, Green, Green, Alpha),
+                    (Blue,  Blue,  Blue,  Alpha)
+                )
+            )
+        )
+    ),
+
+    ("Checker"),
+    ((Mtx_2_4, Tex_0, TexMtx_0)),
+    (
+        (
+            Mtx_2_4,
+            (
+                1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 1, 0
+            )
+        )
+    ),
+
+    (
+        (
+            Color_0, Register, Register, 1, Clamp, None,
+            (( 32,  32,  32, 255), (  0,   0,   0, 255)),
+            ((255, 255, 255, 255), (255, 255, 255, 255))
+        )
+    ),
+
+    (
+        (
+            0, 0,
+            IndTexFmt_8, IndTexBias_NONE, IndTexMtxId_Off,
+            IndTexWrap_Off, IndTexWrap_Off, false, false, IndTexAlphaSel_Off,
+            TexCoord_0, TexMap_0, IndTexScale_1, IndTexScale_1,
+            0,
+            (
+                1, 0, 0, 0,
+                0, 1, 0, 0,
+                0, 0, 1, 0
+            )
+        )
+    ),
+
+    (
+        true, true, false, Back,
+        (Always, 0, And, Always, 0),
+        (None, One, Zero, Copy),
+        (
+            None, 0, 1, 0, 1,
+            (0, 0, 0, 255),
+            false, 0, (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        ),
+        (true, LEqual, true, false)
+    )
+}%
