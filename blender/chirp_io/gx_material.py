@@ -6,6 +6,7 @@ from bpy.props import StringProperty
 from bpy_extras.io_utils import ExportHelper
 from pathlib import Path
 
+from . import gx_lights
 from .gx_nodes import GXTevStage, REGS, byte, calc, enum, layout_nodes, put, vector, xyz
 
 
@@ -150,14 +151,46 @@ def raster(tree, channel, lights):
         if chan % 2 != idx % 2:
             continue
         rgb, alpha = source(row[2], row[7])
+        if row[3] and gx_lights.supported():
+            rgb, alpha = gx_lights.shader_attribute(tree, row)
         if chan in (0, 1, 4, 5):
-            if row[3]:
+            if row[3] and not gx_lights.supported():
                 ambient, _ = source(row[1], row[6])
                 rgb = scene_lighting(tree, rgb, ambient)
             rgba[0] = rgb
         if chan in (2, 3, 4, 5):
             rgba[1] = alpha
     return rgba
+
+
+@bpy.app.handlers.persistent
+def upgrade_lighting(_file=None):
+    if not gx_lights.supported():
+        return
+    legacy = bpy.data.node_groups.get(".CHIRP GX Accumulated Diffuse")
+    if legacy:
+        for mat in bpy.data.materials:
+            if not mat.is_editable or not mat.node_tree or "chirm_gx_material" not in mat:
+                continue
+            tree = mat.node_tree
+            row = json.loads(mat["chirm_gx_material"])
+            for node in list(tree.nodes):
+                if node.type != "GROUP" or node.node_tree != legacy:
+                    continue
+                links = list(node.outputs["Raster RGB"].links)
+                if not links or any("chirm_stage" not in l.to_node or l.to_socket.name != "Raster RGB" for l in links):
+                    continue
+                stages = [l.to_node for l in links]
+                channel = row[1][stages[0]["chirm_stage"]][2][2]
+                rgb, alpha = raster(tree, channel, row[5])
+                for stage in stages:
+                    put(tree, stage.inputs["Raster RGB"], rgb)
+                    if not stage.inputs["Raster A"].is_linked:
+                        put(tree, stage.inputs["Raster A"], alpha)
+                rgb.node.location = node.location
+                tree.nodes.remove(node)
+    if bpy.context.scene:
+        gx_lights.sync(bpy.context.scene)
 
 
 def build(renderer, name, row, samples):

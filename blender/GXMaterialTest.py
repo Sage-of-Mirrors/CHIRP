@@ -81,7 +81,11 @@ tree.nodes.clear()
 channels = [["ColorAlpha_0", "Register", "Register", 255, "Clamp", "Spot",
              [[0, 0, 0, 255]] * 2, [[255, 255, 255, 128]] * 2]]
 rgb, alpha = gx_material.raster(tree, "ColorAlpha_0", channels)
-assert abs(alpha - 128 / 255) < 1e-6
+native = bpy.app.version >= (5, 3, 0)
+if native:
+    light_mat["chirm_gx_material"] = json.dumps(["Probe", [], [], [], [], channels])
+else:
+    assert abs(alpha - 128 / 255) < 1e-6
 emission = tree.nodes.new("ShaderNodeEmission")
 tree.links.new(rgb, emission.inputs[0])
 tree.links.new(emission.outputs[0], tree.nodes.new("ShaderNodeOutputMaterial").inputs[0])
@@ -101,8 +105,10 @@ with TemporaryDirectory() as tmp:
         bpy.data.images.remove(image)
         return pixel
 
-    scene.render.engine = "BLENDER_EEVEE_NEXT"
+    scene.render.engine = "BLENDER_EEVEE" if bpy.app.version >= (5, 0, 0) else "BLENDER_EEVEE_NEXT"
     scene.eevee.taa_render_samples = 1
+    if native:
+        gx_material.gx_lights.sync(scene)
     r, g, b = probe()
     assert .25 < r < .4 and .25 < g < .4 and b < .001, (r, g, b)
     saved = str(Path(tmp) / "scene-lights.blend")
@@ -117,7 +123,48 @@ with TemporaryDirectory() as tmp:
     assert max(probe()) < .001
     scene.render.engine = "CYCLES"
     fallback = probe()
-    assert min(fallback) > .99, fallback
+    if native:
+        assert max(fallback) < .001, fallback
+    else:
+        assert min(fallback) > .99, fallback
+
+if native:
+    from chirp_io import gx_lights
+
+    # Measure evaluated corner attributes independently of the render engine.
+    plane = bpy.data.objects["Plane"]
+    lamp = bpy.data.lights["Red"]
+    lamp.chirm_gx_light = "GX0"
+    bpy.data.lights["Green"].chirm_gx_light = "GX1"
+    channels[0][3] = 1
+    rgb, _ = gx_material.raster(tree, "ColorAlpha_0", channels)
+    name = rgb.node.attribute_name
+    gx_lights.sync(scene)
+    def sample():
+        bpy.context.view_layer.update()
+        mesh = plane.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        return tuple(mesh.color_attributes[name].data[0].color)
+    r, g, b, a = sample()
+    assert r > .99 and max(g, b) < .001 and abs(a - 128/255) < .001, (r, g, b, a)
+    lamp.chirm_distance = (2, 0, 0)
+    r, g, b, a = sample()
+    assert .49 < r < .51 and max(g, b) < .001, (r, g, b, a)
+    bpy.data.objects["Red"].rotation_euler.x = 3.14159
+    assert max(sample()[:3]) < .001
+    assert bpy.ops.object.chirm_add_gx_light() == {"FINISHED"}
+    point = bpy.context.object
+    assert point.data.chirm_gx_light == "GX2"
+    point.location = (-1, -1, 1)
+    point.data.chirm_distance = (0, 0, 1)
+    point.data.color = (0, 0, 1)
+    channels[0][3] = 4
+    rgb, _ = gx_material.raster(tree, "ColorAlpha_0", channels)
+    name = rgb.node.attribute_name
+    gx_lights.sync(scene)
+    bpy.context.view_layer.update()
+    mesh = plane.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    values = [v.color[2] for v in mesh.color_attributes[name].data]
+    assert min(values) < .05 and max(values) > .99, values
 
 channels[0][3] = 0
 rgb, alpha = gx_material.raster(tree, "ColorAlpha_0", channels)

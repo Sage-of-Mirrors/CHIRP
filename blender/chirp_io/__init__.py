@@ -4,8 +4,8 @@ import bpy
 from bpy.props import IntProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper, ExportHelper
 
-from . import gx_nodes, model
-from .gx_material import ExportGXMaterial, GXPixelOutput
+from . import gx_lights, gx_nodes, model
+from .gx_material import ExportGXMaterial, GXPixelOutput, upgrade_lighting
 from .renderer import MaterialRenderer, TextureStage
 
 
@@ -147,6 +147,7 @@ def export_menu(self, context):
 
 
 def register():
+    gx_lights.register()
     bpy.utils.register_class(GXPixelOutput)
     bpy.utils.register_class(gx_nodes.GXTevStage)
     bpy.types.NODE_MT_add.append(gx_nodes.draw_add)
@@ -158,9 +159,15 @@ def register():
     bpy.utils.register_class(MaterialSetsPanel)
     bpy.types.TOPBAR_MT_file_import.append(import_menu)
     bpy.types.TOPBAR_MT_file_export.append(export_menu)
+    bpy.app.handlers.load_post.append(upgrade_lighting)
+    bpy.app.timers.register(upgrade_lighting)
 
 
 def unregister():
+    bpy.app.handlers.load_post.remove(upgrade_lighting)
+    if bpy.app.timers.is_registered(upgrade_lighting):
+        bpy.app.timers.unregister(upgrade_lighting)
+    gx_lights.unregister()
     bpy.types.TOPBAR_MT_file_import.remove(import_menu)
     bpy.types.TOPBAR_MT_file_export.remove(export_menu)
     bpy.utils.unregister_class(MaterialSetsPanel)
