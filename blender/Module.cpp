@@ -56,7 +56,11 @@ PyObject* Properties(const std::vector< ChirpTextDocument::PropertyStatement >& 
     Set(result, prop.mName, Value(prop.mValue));
   return result.release();
 }
-PyObject* Parse(PyObject*, PyObject* arg) {
+PyObject* Parse(PyObject*, PyObject* args) {
+  PyObject* arg = nullptr;
+  PyObject* integers = nullptr;
+  if (!PyArg_ParseTuple(args, "U|O!:parse", &arg, &PyDict_Type, &integers))
+    return nullptr;
   Py_ssize_t size;
   const char* source = PyUnicode_AsUTF8AndSize(arg, &size);
   if (!source)
@@ -71,7 +75,17 @@ PyObject* Parse(PyObject*, PyObject* arg) {
     };
     chirp::ChirpDiagnosticBag errors;
     ChirpTextLexer lexer(std::string(source, size));
-    ChirpTextParser parser(lexer.tokenize(errors));
+    ChirpTextParser parser(
+        lexer.tokenize(errors), [integers](std::string_view name) -> std::optional< s64 > {
+          if (!integers)
+            return {};
+          auto* number = PyDict_GetItemString(integers, std::string(name).c_str());
+          if (!number)
+            return {};
+          auto value = PyLong_AsLongLong(number);
+          Check(!PyErr_Occurred());
+          return value;
+        });
     auto doc = parser.Parse(errors);
     if (errors.HasErrors()) {
       auto& error = errors.AllDiagnostics().front();
@@ -104,7 +118,8 @@ PyObject* Parse(PyObject*, PyObject* arg) {
     return nullptr;
   }
 }
-PyMethodDef methods[] = {{"parse", Parse, METH_O, "Parse CHIRM text with libchirp-text."}, {}};
+PyMethodDef methods[] = {{"parse", Parse, METH_VARARGS, "Parse CHIRM text with libchirp-text."},
+                         {}};
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_chirp", nullptr, -1, methods};
 } // namespace
 PyMODINIT_FUNC PyInit__chirp() { return PyModule_Create(&module); }

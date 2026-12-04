@@ -53,8 +53,15 @@ def source_index(mesh, name, index):
     return data.data[index].value - 1 if data else -1
 
 
+def parse_document(source):
+    constants = {}
+    for provider in PROVIDERS.values():
+        constants.update(getattr(provider, "integer_constants", {}))
+    return _chirp.parse(source, constants)
+
+
 def parse_model(source):
-    doc = _chirp.parse(source)
+    doc = parse_document(source)
     if doc["type"] != "chirp_model":
         raise ValueError(f"Expected chirp_model, got {doc['type']}")
     return doc
@@ -93,7 +100,7 @@ class ModelMaterials:
                 path = project_path(root, ref)
                 if path not in visited:
                     visited.add(path)
-                    collect(_chirp.parse(path.read_text(encoding="utf8")))
+                    collect(parse_document(path.read_text(encoding="utf8")))
         collect(doc)
 
     def material(self, name):

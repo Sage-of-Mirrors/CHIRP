@@ -1,6 +1,6 @@
 #pragma once
+#include "libchirp-text/ChirpTextParser.hpp"
 #include "libchirp/ChirpDiagnostic.hpp"
-#include "libchirp-text/ChirpTextDocument.hpp"
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -17,7 +17,9 @@ using ChirpTextIncludeResolver = std::function<bool(const std::filesystem::path&
 
 class ChirpTextDocumentLoader {
 public:
-  explicit ChirpTextDocumentLoader(const std::filesystem::path& projectRoot = {}, ChirpTextIncludeResolver resolver = {});
+  explicit ChirpTextDocumentLoader(const std::filesystem::path& projectRoot = {},
+                                   ChirpTextIncludeResolver resolver = {},
+                                   ChirpIntegerResolver integers = {});
 
   [[nodiscard]] std::shared_ptr<ChirpTextDocument> Load(const std::filesystem::path& path, ChirpDiagnosticBag diagnostics) const;
 
@@ -29,5 +31,6 @@ private:
 
   std::filesystem::path mProjectRoot;
   ChirpTextIncludeResolver mResolver;
+  ChirpIntegerResolver mIntegers;
 };
 } // namespace chirp::text

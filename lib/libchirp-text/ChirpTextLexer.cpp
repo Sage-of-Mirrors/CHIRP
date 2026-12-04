@@ -148,6 +148,16 @@ void ChirpTextLexer::LexNumber(std::vector<ChirpTextToken>& out) {
     text += Advance();
   }
 
+  if (Peek() == '0' && (Peek(1) == 'x' || Peek(1) == 'X' || Peek(1) == 'b' || Peek(1) == 'B')) {
+    text += Advance();
+    text += Advance();
+    while (std::isalnum(static_cast< unsigned char >(Peek()))) {
+      text += Advance();
+    }
+    out.push_back(
+        {ChirpTextTokenKind::Integer, std::move(text), {begin, {mFilename, mLine, mColumn}}});
+    return;
+  }
   while (std::isdigit(static_cast<unsigned char>(Peek()))) {
     text += Advance();
   }
@@ -283,7 +293,26 @@ std::vector<ChirpTextToken> ChirpTextLexer::tokenize(ChirpDiagnosticBag& diagnos
 
     const ChirpSourceLocation begin{.mFile = mFilename, .mLine = mLine, .mColumn = mColumn};
     ChirpTextTokenKind kind;
+    if ((c == '<' || c == '>') && Peek(1) == c) {
+      Advance();
+      Advance();
+      kind = c == '<' ? ChirpTextTokenKind::ShiftLeft : ChirpTextTokenKind::ShiftRight;
+      out.push_back({kind, std::string(2, c), {begin, {mFilename, mLine, mColumn}}});
+      continue;
+    }
     switch (c) {
+    case '|':
+      kind = ChirpTextTokenKind::BitOr;
+      break;
+    case '^':
+      kind = ChirpTextTokenKind::BitXor;
+      break;
+    case '&':
+      kind = ChirpTextTokenKind::BitAnd;
+      break;
+    case '~':
+      kind = ChirpTextTokenKind::BitNot;
+      break;
     case '@':
       kind = ChirpTextTokenKind::At;
       break;
